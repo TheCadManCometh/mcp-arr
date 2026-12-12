@@ -1050,6 +1050,138 @@ export class LidarrClient extends ArrClient {
   async getMetadataProfiles(): Promise<MetadataProfile[]> {
     return this['request']<MetadataProfile[]>('/metadataprofile');
   }
+
+  /**
+   * Refresh an artist's metadata and rescan the artist folder
+   */
+  async refreshArtist(artistId: number): Promise<LidarrCommand> {
+    return this['request']<LidarrCommand>('/command', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'RefreshArtist', artistId: Number(pathId(artistId)) }),
+    });
+  }
+
+  /**
+   * Rescan folders for new, changed or missing files. With no folders, Lidarr
+   * scans every root folder.
+   */
+  async rescanFolders(folders?: string[]): Promise<LidarrCommand> {
+    const body: Record<string, unknown> = { name: 'RescanFolders' };
+    if (folders && folders.length > 0) body.folders = folders.map(f => checkAbsolutePath(f));
+    return this['request']<LidarrCommand>('/command', { method: 'POST', body: JSON.stringify(body) });
+  }
+
+  /**
+   * Read a command's status by ID
+   */
+  async getCommand(commandId: number): Promise<LidarrCommand> {
+    return this['request']<LidarrCommand>(`/command/${pathId(commandId)}`);
+  }
+
+  /**
+   * Get track files for an artist or an album
+   */
+  async getTrackFiles(filter: { artistId?: number; albumId?: number }): Promise<LidarrTrackFile[]> {
+    if (filter.albumId) return this['request']<LidarrTrackFile[]>(`/trackfile?albumId=${pathId(filter.albumId)}`);
+    if (filter.artistId) return this['request']<LidarrTrackFile[]>(`/trackfile?artistId=${pathId(filter.artistId)}`);
+    throw new ArrValidationError('artistId or albumId is required');
+  }
+
+  /**
+   * List a folder as Lidarr sees it (paths inside the Lidarr container)
+   */
+  async browseFolder(path: string, includeFiles: boolean): Promise<LidarrFolderListing> {
+    const params = new URLSearchParams({ path: checkAbsolutePath(path), includeFiles: String(includeFiles) });
+    return this['request']<LidarrFolderListing>(`/filesystem?${params.toString()}`);
+  }
+
+  /**
+   * Preview the renames Lidarr would make for an artist under the current naming settings
+   */
+  async getRenamePreview(artistId: number, albumId?: number): Promise<LidarrRenamePreview[]> {
+    const params = new URLSearchParams({ artistId: pathId(artistId) });
+    if (albumId) params.append('albumId', pathId(albumId));
+    return this['request']<LidarrRenamePreview[]>(`/rename?${params.toString()}`);
+  }
+
+  /**
+   * Rename an artist's files to match the naming settings. Renames exactly the
+   * files in the current preview, optionally limited to one album.
+   */
+  async renameFiles(artistId: number, albumId?: number): Promise<{ command?: LidarrCommand; files: LidarrRenamePreview[] }> {
+    const files = await this.getRenamePreview(artistId, albumId);
+    if (files.length === 0) return { files };
+    const command = await this['request']<LidarrCommand>('/command', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'RenameFiles', artistId: Number(pathId(artistId)), files: files.map(f => f.trackFileId) }),
+    });
+    return { command, files };
+  }
+
+  /**
+   * Update naming settings. Only the given fields change.
+   */
+  async updateNamingConfig(changes: LidarrNamingChanges): Promise<{ before: NamingConfig; after: NamingConfig }> {
+    const before = await this.getNamingConfig() as NamingConfig & { id?: number };
+    if (!before.id) throw new ArrValidationError('Lidarr naming config has no id');
+    const updated = { ...before, ...changes };
+    await this['request']<unknown>(`/config/naming/${pathId(before.id)}`, { method: 'PUT', body: JSON.stringify(updated) });
+    const after = await this.getNamingConfig();
+    return { before, after };
+  }
+}
+
+export interface LidarrCommand {
+  id: number;
+  name: string;
+  status: string;
+  message?: string;
+  queued?: string;
+  started?: string;
+  ended?: string;
+  duration?: string;
+  body?: Record<string, unknown>;
+}
+
+export interface LidarrTrackFile {
+  id: number;
+  artistId: number;
+  albumId: number;
+  path: string;
+  size: number;
+  dateAdded?: string;
+  quality?: { quality?: { name?: string } };
+}
+
+export interface LidarrFolderListing {
+  parent?: string;
+  directories?: Array<{ name: string; path: string }>;
+  files?: Array<{ name: string; path: string; size?: number; lastModified?: string }>;
+}
+
+export interface LidarrRenamePreview {
+  artistId: number;
+  albumId: number;
+  trackFileId: number;
+  trackNumbers?: number[];
+  existingPath: string;
+  newPath: string;
+}
+
+export interface LidarrNamingChanges {
+  renameTracks?: boolean;
+  replaceIllegalCharacters?: boolean;
+  colonReplacementFormat?: number;
+  standardTrackFormat?: string;
+  multiDiscTrackFormat?: string;
+  artistFolderFormat?: string;
+}
+
+function checkAbsolutePath(path: string): string {
+  if (typeof path !== 'string' || path.length === 0 || path.length > 1024 || !path.startsWith('/') || /[\0\r\n]/.test(path)) {
+    throw new ArrValidationError('Path must be an absolute path inside the Lidarr container, such as /media/music');
+  }
+  return path;
 }
 
 export interface IndexerStats {

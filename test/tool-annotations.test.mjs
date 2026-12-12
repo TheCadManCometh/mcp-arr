@@ -23,6 +23,10 @@ const WRITE_TOOLS = [
   "lidarr_search_album",
   "lidarr_search_missing",
   "lidarr_add_artist",
+  "lidarr_refresh_artist",
+  "lidarr_rescan_folders",
+  "lidarr_rename_files",
+  "lidarr_update_naming",
   "prowlarr_test_indexers",
 ];
 

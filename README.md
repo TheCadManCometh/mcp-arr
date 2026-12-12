@@ -348,6 +348,14 @@ Inspect existing episode and movie files with paginated summary or full MediaInf
 | `lidarr_get_quality_profiles` | Get available quality profiles for adding artists |
 | `lidarr_get_metadata_profiles` | Get available metadata profiles for adding artists |
 | `lidarr_get_queue` | View current download queue with `limit` and `offset` pagination |
+| `lidarr_refresh_artist` | Refresh an artist's metadata and rescan its folder |
+| `lidarr_rescan_folders` | Rescan given folders, or every root folder, for new or missing files |
+| `lidarr_get_command` | Check a command's status (refresh, rescan, rename) |
+| `lidarr_get_track_files` | List an artist's or album's files on disk, grouped by folder |
+| `lidarr_browse_folder` | List a folder as Lidarr sees it, optionally with files |
+| `lidarr_get_rename_preview` | Preview renames under the current naming settings |
+| `lidarr_rename_files` | Rename an artist's (or album's) files; needs `confirmed: true` |
+| `lidarr_update_naming` | Change naming formats; only the given fields change; needs `confirmed: true` |
 | `lidarr_get_albums` | List albums for an artist (shows missing vs available) |
 | `lidarr_search_album` | Trigger search for a specific album |
 | `lidarr_search_missing` | Trigger search for all missing albums for an artist |

@@ -33,6 +33,8 @@ import {
   ProwlarrClient,
   ArrService,
   ArrValidationError,
+  LidarrCommand,
+  LidarrNamingChanges,
 } from "./arr-client.js";
 import { trashClient, TrashService } from "./trash-client.js";
 import {
@@ -1089,6 +1091,112 @@ if (clients.lidarr) {
         properties: {},
         required: [],
       },
+    },
+    {
+      name: "lidarr_refresh_artist",
+      annotations: TRIGGERS_REFRESH,
+      description: "Refresh an artist in Lidarr: reload metadata from MusicBrainz and rescan the artist folder. Returns a command ID; check it with lidarr_get_command.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          artistId: { type: "integer", minimum: 1, description: "Artist ID from lidarr_get_artists" },
+        },
+        required: ["artistId"],
+      },
+    },
+    {
+      name: "lidarr_rescan_folders",
+      annotations: TRIGGERS_REFRESH,
+      description: "Rescan folders for new, changed or missing files. Without folders, scans every root folder (slow on large libraries). Paths are as Lidarr sees them inside its container. Returns a command ID; check it with lidarr_get_command.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          folders: { type: "array", items: { type: "string" }, description: "Absolute folder paths to scan (optional)" },
+        },
+        required: [],
+      },
+    },
+    {
+      name: "lidarr_get_command",
+      annotations: READ_ONLY,
+      description: "Read a Lidarr command's status by ID (queued, started, completed, failed), e.g. after lidarr_refresh_artist, lidarr_rescan_folders or lidarr_rename_files.",
+      inputSchema: {
+        type: "object" as const,
+        properties: { commandId: { type: "integer", minimum: 1 } },
+        required: ["commandId"],
+      },
+    },
+    {
+      name: "lidarr_get_track_files",
+      annotations: READ_ONLY,
+      description: "List the track files Lidarr has on disk for an artist or an album: path, size, quality. Also returns the folders they sit in, which shows stray locations and leftovers after renames.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          artistId: { type: "integer", minimum: 1, description: "Artist ID (use this or albumId)" },
+          albumId: { type: "integer", minimum: 1, description: "Album ID (use this or artistId)" },
+          limit: { type: "integer", minimum: 1, maximum: 2000, description: "Max files to list (default 200); folder summary always covers all files" },
+        },
+        required: [],
+      },
+    },
+    {
+      name: "lidarr_browse_folder",
+      annotations: READ_ONLY,
+      description: "List a folder's subfolders (and optionally files) as Lidarr sees it, inside its container (e.g. /media/media/music/Metallica). Useful for finding folders Lidarr doesn't track or leftover folders.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          path: { type: "string", description: "Absolute path inside the Lidarr container" },
+          includeFiles: { type: "boolean", description: "Also list files (default false)" },
+        },
+        required: ["path"],
+      },
+    },
+    {
+      name: "lidarr_get_rename_preview",
+      annotations: READ_ONLY,
+      description: "Preview how Lidarr would rename an artist's files (optionally one album) under the current naming settings: existing path and new path per file. Nothing changes.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          artistId: { type: "integer", minimum: 1 },
+          albumId: { type: "integer", minimum: 1, description: "Limit to one album (optional)" },
+        },
+        required: ["artistId"],
+      },
+    },
+    {
+      name: "lidarr_rename_files",
+      annotations: OVERWRITES,
+      description: "Rename and move an artist's files (optionally one album) to match the naming settings. Renames exactly the files shown by lidarr_get_rename_preview. Requires confirmed: true. Old folders holding non-audio files (e.g. folder.jpg) are left behind.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          artistId: { type: "integer", minimum: 1 },
+          albumId: { type: "integer", minimum: 1, description: "Limit to one album (optional)" },
+          confirmed: { type: "boolean", description: "Must be true; confirms the user approved the rename" },
+        },
+        required: ["artistId", "confirmed"],
+      },
+    },
+    {
+      name: "lidarr_update_naming",
+      annotations: OVERWRITES,
+      description: "Change Lidarr's naming settings. Only the fields given change; returns the settings before and after. New formats apply to new imports; existing files move only when renamed (lidarr_rename_files). Requires confirmed: true.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          standardTrackFormat: { type: "string", description: "Folder + file pattern for single-disc releases, e.g. {Album Type}/{Album Title} [{Release Year}]/{track:00} - {Track Title}" },
+          multiDiscTrackFormat: { type: "string", description: "Folder + file pattern for multi-disc releases" },
+          artistFolderFormat: { type: "string", description: "Artist folder pattern" },
+          renameTracks: { type: "boolean" },
+          replaceIllegalCharacters: { type: "boolean" },
+          colonReplacementFormat: { type: "integer", minimum: 0, maximum: 4 },
+          confirmed: { type: "boolean", description: "Must be true; confirms the user approved the change" },
+        },
+        required: ["confirmed"],
+      },
     }
   );
 }
@@ -1357,6 +1465,19 @@ function jsonText(data: unknown) {
 // without an explicit readOnlyHint: true counts as a write tool.
 function isReadOnlyTool(tool: Tool): boolean {
   return tool.annotations?.readOnlyHint === true;
+}
+
+function summarizeLidarrCommand(command: LidarrCommand) {
+  return {
+    id: command.id,
+    name: command.name,
+    status: command.status,
+    message: command.message,
+    queued: command.queued,
+    started: command.started,
+    ended: command.ended,
+    duration: command.duration,
+  };
 }
 
 function textError(message: string) {
@@ -2744,6 +2865,125 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             text: JSON.stringify(profiles.map(p => ({ id: p.id, name: p.name })), null, 2),
           }],
         };
+      }
+
+      case "lidarr_refresh_artist": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { artistId } = args as { artistId: number };
+        const artist = await clients.lidarr.getArtistById(artistId);
+        const command = await clients.lidarr.refreshArtist(artistId);
+        return jsonText({
+          submitted: true,
+          artist: { id: artist.id, artistName: artist.artistName },
+          command: summarizeLidarrCommand(command),
+          nextStep: "Check lidarr_get_command until status is completed.",
+        });
+      }
+
+      case "lidarr_rescan_folders": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { folders } = (args ?? {}) as { folders?: string[] };
+        const command = await clients.lidarr.rescanFolders(folders);
+        return jsonText({
+          submitted: true,
+          folders: folders && folders.length > 0 ? folders : "all root folders",
+          command: summarizeLidarrCommand(command),
+          nextStep: "Check lidarr_get_command until status is completed.",
+        });
+      }
+
+      case "lidarr_get_command": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { commandId } = args as { commandId: number };
+        return jsonText(summarizeLidarrCommand(await clients.lidarr.getCommand(commandId)));
+      }
+
+      case "lidarr_get_track_files": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { artistId, albumId, limit = 200 } = (args ?? {}) as { artistId?: number; albumId?: number; limit?: number };
+        if (!artistId && !albumId) return textError("artistId or albumId is required");
+        const files = await clients.lidarr.getTrackFiles({ artistId, albumId });
+        const folders = new Map<string, { files: number; bytes: number }>();
+        for (const f of files) {
+          const folder = f.path.slice(0, f.path.lastIndexOf('/'));
+          const entry = folders.get(folder) ?? { files: 0, bytes: 0 };
+          entry.files += 1;
+          entry.bytes += f.size || 0;
+          folders.set(folder, entry);
+        }
+        return jsonText({
+          count: files.length,
+          totalSize: formatBytes(files.reduce((sum, f) => sum + (f.size || 0), 0)),
+          folders: [...folders.entries()]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([path, v]) => ({ path, files: v.files, size: formatBytes(v.bytes) })),
+          files: files.slice(0, limit).map(f => ({
+            id: f.id,
+            albumId: f.albumId,
+            path: f.path,
+            size: formatBytes(f.size || 0),
+            quality: f.quality?.quality?.name,
+          })),
+          truncated: files.length > limit,
+        });
+      }
+
+      case "lidarr_browse_folder": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { path, includeFiles = false } = args as { path: string; includeFiles?: boolean };
+        const listing = await clients.lidarr.browseFolder(path, includeFiles);
+        const directories = (listing.directories ?? []).map(d => d.name);
+        const files = (listing.files ?? []).map(f => ({ name: f.name, size: formatBytes(f.size || 0) }));
+        return jsonText({
+          path,
+          parent: listing.parent,
+          directoryCount: directories.length,
+          directories,
+          ...(includeFiles ? { fileCount: files.length, files } : {}),
+        });
+      }
+
+      case "lidarr_get_rename_preview": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { artistId, albumId } = args as { artistId: number; albumId?: number };
+        const preview = await clients.lidarr.getRenamePreview(artistId, albumId);
+        return jsonText({
+          count: preview.length,
+          files: preview.map(p => ({ trackFileId: p.trackFileId, albumId: p.albumId, existingPath: p.existingPath, newPath: p.newPath })),
+        });
+      }
+
+      case "lidarr_rename_files": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { artistId, albumId, confirmed } = args as { artistId: number; albumId?: number; confirmed: boolean };
+        if (confirmed !== true) return textError("Set confirmed: true after the user approves the rename (check lidarr_get_rename_preview first)");
+        const { command, files } = await clients.lidarr.renameFiles(artistId, albumId);
+        if (!command) return jsonText({ submitted: false, message: "Nothing to rename; files already match the naming settings." });
+        return jsonText({
+          submitted: true,
+          fileCount: files.length,
+          command: summarizeLidarrCommand(command),
+          nextStep: "Check lidarr_get_command, then lidarr_get_track_files to confirm the new paths. Old folders that held artwork may remain (check with lidarr_browse_folder).",
+        });
+      }
+
+      case "lidarr_update_naming": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { confirmed, ...rest } = (args ?? {}) as unknown as LidarrNamingChanges & { confirmed: boolean };
+        if (confirmed !== true) return textError("Set confirmed: true after the user approves the naming change");
+        const allowed: Array<keyof LidarrNamingChanges> = ["standardTrackFormat", "multiDiscTrackFormat", "artistFolderFormat", "renameTracks", "replaceIllegalCharacters", "colonReplacementFormat"];
+        const changes: LidarrNamingChanges = {};
+        for (const key of allowed) {
+          if (rest[key] !== undefined) (changes as Record<string, unknown>)[key] = rest[key];
+        }
+        for (const key of ["standardTrackFormat", "multiDiscTrackFormat", "artistFolderFormat"] as const) {
+          const value = changes[key];
+          if (value !== undefined && (!value.trim() || value.length > 500)) return textError(`${key} must be a non-empty pattern under 500 characters`);
+        }
+        if (Object.keys(changes).length === 0) return textError("Give at least one naming field to change");
+        const { before, after } = await clients.lidarr.updateNamingConfig(changes);
+        const pick = (n: Record<string, unknown>) => Object.fromEntries(allowed.map(k => [k, n[k]]));
+        return jsonText({ updated: true, before: pick(before as unknown as Record<string, unknown>), after: pick(after as unknown as Record<string, unknown>) });
       }
 
       // Prowlarr handlers

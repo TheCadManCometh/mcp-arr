@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { after, before, beforeEach, test } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+// Lidarr points at a local stub that records every request and answers like
+// Lidarr's v1 API for the endpoints the library tools use.
+let api;
+let requests = [];
+let naming;
+
+const trackFiles = [
+  { id: 1, artistId: 20, albumId: 5, path: "/media/music/Metallica/Load [1996]/01 - Ain't My Bitch.flac", size: 1000, quality: { quality: { name: "FLAC" } } },
+  { id: 2, artistId: 20, albumId: 5, path: "/media/music/Metallica/Load [1996]/02 - 2 X 4.flac", size: 2000, quality: { quality: { name: "FLAC" } } },
+  { id: 3, artistId: 20, albumId: 5, path: "/media/music/$RECYCLE.BIN/$R1/01 - Stray.flac", size: 500, quality: { quality: { name: "FLAC" } } },
+];
+
+function reply(res, status, body) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json");
+  res.end(JSON.stringify(body));
+}
+
+before(async () => {
+  api = createServer((req, res) => {
+    let raw = "";
+    req.on("data", (chunk) => { raw += chunk; });
+    req.on("end", () => {
+      const url = new URL(req.url, "http://stub");
+      const body = raw ? JSON.parse(raw) : undefined;
+      requests.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body });
+      const p = url.pathname;
+      if (p === "/api/v1/artist/20") return reply(res, 200, { id: 20, artistName: "Metallica" });
+      if (p === "/api/v1/command" && req.method === "POST") return reply(res, 201, { id: 99, name: body.name, status: "queued", body });
+      if (p === "/api/v1/command/99") return reply(res, 200, { id: 99, name: "RefreshArtist", status: "completed", message: "Completed" });
+      if (p === "/api/v1/trackfile") return reply(res, 200, trackFiles);
+      if (p === "/api/v1/filesystem") return reply(res, 200, {
+        parent: "/media/music/",
+        directories: [{ name: "Album", path: "/media/music/Shinedown/Album/" }, { name: "Amaryllis [2012]", path: "/media/music/Shinedown/Amaryllis [2012]/" }],
+        files: [{ name: "folder.jpg", path: "/media/music/Shinedown/folder.jpg", size: 2048 }],
+      });
+      if (p === "/api/v1/rename") return reply(res, 200, [
+        { artistId: 20, albumId: 5, trackFileId: 1, existingPath: "Load [1996]/01 - Ain't My Bitch.flac", newPath: "Album/Load [1996]/01 - Ain't My Bitch.flac" },
+        { artistId: 20, albumId: 5, trackFileId: 2, existingPath: "Load [1996]/02 - 2 X 4.flac", newPath: "Album/Load [1996]/02 - 2 X 4.flac" },
+      ]);
+      if (p === "/api/v1/config/naming" && req.method === "GET") return reply(res, 200, naming);
+      if (p === "/api/v1/config/naming/1" && req.method === "PUT") { naming = body; return reply(res, 202, naming); }
+      return reply(res, 404, { message: "not found" });
+    });
+  });
+  await new Promise((resolve) => api.listen(0, "127.0.0.1", resolve));
+});
+
+after(() => api.close());
+
+beforeEach(() => {
+  requests = [];
+  naming = {
+    id: 1,
+    renameTracks: true,
+    replaceIllegalCharacters: true,
+    colonReplacementFormat: 4,
+    standardTrackFormat: "{Album Title} [{Release Year}]/{track:00} - {Track Title}",
+    multiDiscTrackFormat: "{Album Title} [{Release Year}]/{medium:0}-{track:00} - {Track Title}",
+    artistFolderFormat: "{Artist CleanNameThe}",
+  };
+});
+
+async function call(name, args, readOnly) {
+  const env = { PATH: process.env.PATH, MCP_TRANSPORT: "stdio", LIDARR_URL: `http://127.0.0.1:${api.address().port}`, LIDARR_API_KEY: "test" };
+  if (readOnly) env.ARR_READ_ONLY = "true";
+  const client = new Client({ name: "lidarr-library-test", version: "1.0.0" });
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: ["dist/index.js"], env, stderr: "ignore" }));
+  try {
+    const result = await client.callTool({ name, arguments: args });
+    const text = result.content[0].text;
+    let data;
+    try { data = JSON.parse(text); } catch { data = text; }
+    return { isError: result.isError === true, data };
+  } finally {
+    await client.close();
+  }
+}
+
+test("lidarr_refresh_artist submits RefreshArtist for that artist", async () => {
+  const { isError, data } = await call("lidarr_refresh_artist", { artistId: 20 });
+  assert.equal(isError, false);
+  assert.equal(data.artist.artistName, "Metallica");
+  assert.equal(data.command.id, 99);
+  const post = requests.find(r => r.method === "POST");
+  assert.deepEqual(post.body, { name: "RefreshArtist", artistId: 20 });
+});
+
+test("lidarr_rescan_folders sends folders, or none to scan every root folder", async () => {
+  await call("lidarr_rescan_folders", { folders: ["/media/music/Metallica"] });
+  assert.deepEqual(requests.find(r => r.method === "POST").body, { name: "RescanFolders", folders: ["/media/music/Metallica"] });
+  requests = [];
+  await call("lidarr_rescan_folders", {});
+  assert.deepEqual(requests.find(r => r.method === "POST").body, { name: "RescanFolders" });
+});
+
+test("lidarr_rescan_folders rejects relative paths without calling Lidarr", async () => {
+  const { isError } = await call("lidarr_rescan_folders", { folders: ["music/Metallica"] });
+  assert.equal(isError, true);
+  assert.equal(requests.length, 0);
+});
+
+test("lidarr_get_command reads the command status", async () => {
+  const { data } = await call("lidarr_get_command", { commandId: 99 });
+  assert.equal(data.status, "completed");
+});
+
+test("lidarr_get_track_files groups files by folder", async () => {
+  const { data } = await call("lidarr_get_track_files", { artistId: 20 });
+  assert.equal(data.count, 3);
+  assert.deepEqual(data.folders.map(f => [f.path, f.files]), [
+    ["/media/music/$RECYCLE.BIN/$R1", 1],
+    ["/media/music/Metallica/Load [1996]", 2],
+  ]);
+  assert.equal(requests[0].query.artistId, "20");
+});
+
+test("lidarr_get_track_files needs an artist or album", async () => {
+  const { isError } = await call("lidarr_get_track_files", {});
+  assert.equal(isError, true);
+  assert.equal(requests.length, 0);
+});
+
+test("lidarr_browse_folder lists folders and optional files", async () => {
+  const { data } = await call("lidarr_browse_folder", { path: "/media/music/Shinedown/", includeFiles: true });
+  assert.deepEqual(data.directories, ["Album", "Amaryllis [2012]"]);
+  assert.equal(data.files[0].name, "folder.jpg");
+  assert.deepEqual(requests[0].query, { path: "/media/music/Shinedown/", includeFiles: "true" });
+});
+
+test("lidarr_rename_files needs confirmed: true", async () => {
+  const { isError } = await call("lidarr_rename_files", { artistId: 20, confirmed: false });
+  assert.equal(isError, true);
+  assert.equal(requests.length, 0);
+});
+
+test("lidarr_rename_files renames exactly the previewed files", async () => {
+  const { data } = await call("lidarr_rename_files", { artistId: 20, confirmed: true });
+  assert.equal(data.fileCount, 2);
+  const post = requests.find(r => r.method === "POST");
+  assert.deepEqual(post.body, { name: "RenameFiles", artistId: 20, files: [1, 2] });
+});
+
+test("lidarr_update_naming changes only the given fields", async () => {
+  const format = "{Album Type}/{Album Title} [{Release Year}]/{track:00} - {Track Title}";
+  const { data } = await call("lidarr_update_naming", { standardTrackFormat: format, confirmed: true });
+  assert.equal(data.after.standardTrackFormat, format);
+  const put = requests.find(r => r.method === "PUT");
+  assert.equal(put.body.standardTrackFormat, format);
+  assert.equal(put.body.multiDiscTrackFormat, "{Album Title} [{Release Year}]/{medium:0}-{track:00} - {Track Title}");
+  assert.equal(put.body.artistFolderFormat, "{Artist CleanNameThe}");
+});
+
+test("lidarr_update_naming needs confirmed: true and at least one field", async () => {
+  assert.equal((await call("lidarr_update_naming", { standardTrackFormat: "x", confirmed: false })).isError, true);
+  assert.equal((await call("lidarr_update_naming", { confirmed: true })).isError, true);
+  assert.equal(requests.filter(r => r.method === "PUT").length, 0);
+});
+
+test("ARR_READ_ONLY refuses the new write tools", async () => {
+  const { isError } = await call("lidarr_rename_files", { artistId: 20, confirmed: true }, true);
+  assert.equal(isError, true);
+  assert.equal(requests.length, 0);
+});

@@ -1493,6 +1493,228 @@
     }
   },
   {
+    "name": "lidarr_refresh_artist",
+    "description": "Refresh an artist in Lidarr: reload metadata from MusicBrainz and rescan the artist folder. Returns a command ID; check it with lidarr_get_command.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "artistId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Artist ID from lidarr_get_artists"
+        }
+      },
+      "required": [
+        "artistId"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_rescan_folders",
+    "description": "Rescan folders for new, changed or missing files. Without folders, scans every root folder (slow on large libraries). Paths are as Lidarr sees them inside its container. Returns a command ID; check it with lidarr_get_command.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "folders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Absolute folder paths to scan (optional)"
+        }
+      },
+      "required": []
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_get_command",
+    "description": "Read a Lidarr command's status by ID (queued, started, completed, failed), e.g. after lidarr_refresh_artist, lidarr_rescan_folders or lidarr_rename_files.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "commandId": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "commandId"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_get_track_files",
+    "description": "List the track files Lidarr has on disk for an artist or an album: path, size, quality. Also returns the folders they sit in, which shows stray locations and leftovers after renames.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "artistId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Artist ID (use this or albumId)"
+        },
+        "albumId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Album ID (use this or artistId)"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2000,
+          "description": "Max files to list (default 200); folder summary always covers all files"
+        }
+      },
+      "required": []
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_browse_folder",
+    "description": "List a folder's subfolders (and optionally files) as Lidarr sees it, inside its container (e.g. /media/media/music/Metallica). Useful for finding folders Lidarr doesn't track or leftover folders.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Absolute path inside the Lidarr container"
+        },
+        "includeFiles": {
+          "type": "boolean",
+          "description": "Also list files (default false)"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_get_rename_preview",
+    "description": "Preview how Lidarr would rename an artist's files (optionally one album) under the current naming settings: existing path and new path per file. Nothing changes.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "artistId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "albumId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Limit to one album (optional)"
+        }
+      },
+      "required": [
+        "artistId"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_rename_files",
+    "description": "Rename and move an artist's files (optionally one album) to match the naming settings. Renames exactly the files shown by lidarr_get_rename_preview. Requires confirmed: true. Old folders holding non-audio files (e.g. folder.jpg) are left behind.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "artistId": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "albumId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Limit to one album (optional)"
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "Must be true; confirms the user approved the rename"
+        }
+      },
+      "required": [
+        "artistId",
+        "confirmed"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_update_naming",
+    "description": "Change Lidarr's naming settings. Only the fields given change; returns the settings before and after. New formats apply to new imports; existing files move only when renamed (lidarr_rename_files). Requires confirmed: true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "standardTrackFormat": {
+          "type": "string",
+          "description": "Folder + file pattern for single-disc releases, e.g. {Album Type}/{Album Title} [{Release Year}]/{track:00} - {Track Title}"
+        },
+        "multiDiscTrackFormat": {
+          "type": "string",
+          "description": "Folder + file pattern for multi-disc releases"
+        },
+        "artistFolderFormat": {
+          "type": "string",
+          "description": "Artist folder pattern"
+        },
+        "renameTracks": {
+          "type": "boolean"
+        },
+        "replaceIllegalCharacters": {
+          "type": "boolean"
+        },
+        "colonReplacementFormat": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "Must be true; confirms the user approved the change"
+        }
+      },
+      "required": [
+        "confirmed"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "prowlarr_get_indexers",
     "description": "Get all configured indexers in Prowlarr",
     "inputSchema": {
