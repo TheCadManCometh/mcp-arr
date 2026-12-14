@@ -358,6 +358,7 @@ Inspect existing episode and movie files with paginated summary or full MediaInf
 | `lidarr_update_naming` | Change naming formats; only the given fields change; needs `confirmed: true` |
 | `lidarr_get_retag_preview` | Preview tag changes Lidarr would write, with a summary of album title changes |
 | `lidarr_retag_files` | Rewrite an artist's (or album's) tags to match Lidarr's release data; needs `confirmed: true` |
+| `lidarr_get_artist_genres` | Every artist's MusicBrainz ID and genres, compact (for genre syncing) |
 | `lidarr_get_tagging_settings` | Read the tag-writing settings (write to new/all files, scrub) |
 | `lidarr_get_albums` | List albums for an artist (shows missing vs available) |
 | `lidarr_search_album` | Trigger search for a specific album |

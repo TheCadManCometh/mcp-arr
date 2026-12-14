@@ -1670,6 +1670,24 @@
     }
   },
   {
+    "name": "lidarr_get_artist_genres",
+    "description": "Compact list of every Lidarr artist with its MusicBrainz artist ID and genres (for syncing genres to a media player such as Plex). Optionally only artists that have genres.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "onlyWithGenres": {
+          "type": "boolean",
+          "description": "Leave out artists with no genres (default false)"
+        }
+      },
+      "required": []
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "lidarr_get_retag_preview",
     "description": "Preview the tag changes Lidarr would write to an artist's files (optionally one album) so they match the release Lidarr has on record: per file, each field's old and new value, plus a summary of how album titles would change. Nothing changes.",
     "inputSchema": {

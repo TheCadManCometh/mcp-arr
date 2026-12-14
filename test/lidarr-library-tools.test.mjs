@@ -32,6 +32,10 @@ before(async () => {
       requests.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body });
       const p = url.pathname;
       if (p === "/api/v1/artist/20") return reply(res, 200, { id: 20, artistName: "Metallica" });
+      if (p === "/api/v1/artist") return reply(res, 200, [
+        { id: 20, artistName: "Metallica", foreignArtistId: "65f4f0c5-ef9e-490c-aee3-909e7ae6b2ab", genres: ["Thrash Metal", "Metal"] },
+        { id: 21, artistName: "No Genre Band", foreignArtistId: "00000000-0000-0000-0000-000000000001", genres: [] },
+      ]);
       if (p === "/api/v1/command" && req.method === "POST") return reply(res, 201, { id: 99, name: body.name, status: "queued", body });
       if (p === "/api/v1/command/99") return reply(res, 200, { id: 99, name: "RefreshArtist", status: "completed", message: "Completed" });
       if (p === "/api/v1/trackfile") return reply(res, 200, trackFiles);
@@ -197,4 +201,13 @@ test("lidarr_retag_files retags exactly the previewed files", async () => {
 test("lidarr_get_tagging_settings reads the metadata provider config", async () => {
   const { data } = await call("lidarr_get_tagging_settings", {});
   assert.deepEqual(data, { writeAudioTags: "newFiles", scrubAudioTags: false, metadataSource: "" });
+});
+
+test("lidarr_get_artist_genres lists id, name, MusicBrainz ID and genres", async () => {
+  const { data } = await call("lidarr_get_artist_genres", {});
+  assert.equal(data.count, 2);
+  assert.equal(data.withGenres, 1);
+  assert.deepEqual(data.artists[0], { id: 20, name: "Metallica", mbid: "65f4f0c5-ef9e-490c-aee3-909e7ae6b2ab", genres: ["Thrash Metal", "Metal"] });
+  const only = await call("lidarr_get_artist_genres", { onlyWithGenres: true });
+  assert.equal(only.data.count, 1);
 });

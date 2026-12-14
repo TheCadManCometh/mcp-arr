@@ -1181,6 +1181,18 @@ if (clients.lidarr) {
       },
     },
     {
+      name: "lidarr_get_artist_genres",
+      annotations: READ_ONLY,
+      description: "Compact list of every Lidarr artist with its MusicBrainz artist ID and genres (for syncing genres to a media player such as Plex). Optionally only artists that have genres.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          onlyWithGenres: { type: "boolean", description: "Leave out artists with no genres (default false)" },
+        },
+        required: [],
+      },
+    },
+    {
       name: "lidarr_get_retag_preview",
       annotations: READ_ONLY,
       description: "Preview the tag changes Lidarr would write to an artist's files (optionally one album) so they match the release Lidarr has on record: per file, each field's old and new value, plus a summary of how album titles would change. Nothing changes.",
@@ -2998,6 +3010,20 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           fileCount: files.length,
           command: summarizeLidarrCommand(command),
           nextStep: "Check lidarr_get_command, then lidarr_get_track_files to confirm the new paths. Old folders that held artwork may remain (check with lidarr_browse_folder).",
+        });
+      }
+
+      case "lidarr_get_artist_genres": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { onlyWithGenres = false } = (args ?? {}) as { onlyWithGenres?: boolean };
+        const artists = await clients.lidarr.getArtists();
+        const rows = artists
+          .map(a => ({ id: a.id, name: a.artistName, mbid: a.foreignArtistId, genres: a.genres ?? [] }))
+          .filter(a => !onlyWithGenres || a.genres.length > 0);
+        return jsonText({
+          count: rows.length,
+          withGenres: rows.filter(r => r.genres.length > 0).length,
+          artists: rows,
         });
       }
 
