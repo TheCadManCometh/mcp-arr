@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 - Lidarr library tools: `lidarr_refresh_artist`, `lidarr_rescan_folders`, `lidarr_get_command`, `lidarr_get_track_files` (files grouped by folder), `lidarr_browse_folder`, `lidarr_get_rename_preview`, `lidarr_rename_files` and `lidarr_update_naming`. The rename and naming tools require `confirmed: true`, and all four write tools are hidden by `ARR_READ_ONLY`.
+- Lidarr tag tools: `lidarr_get_retag_preview`, `lidarr_retag_files` (requires `confirmed: true`, hidden by `ARR_READ_ONLY`) and `lidarr_get_tagging_settings`.
 
 ## [1.9.0] - 2026-11-15
 

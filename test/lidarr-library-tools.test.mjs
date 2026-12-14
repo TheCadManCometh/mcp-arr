@@ -44,6 +44,11 @@ before(async () => {
         { artistId: 20, albumId: 5, trackFileId: 1, existingPath: "Load [1996]/01 - Ain't My Bitch.flac", newPath: "Album/Load [1996]/01 - Ain't My Bitch.flac" },
         { artistId: 20, albumId: 5, trackFileId: 2, existingPath: "Load [1996]/02 - 2 X 4.flac", newPath: "Album/Load [1996]/02 - 2 X 4.flac" },
       ]);
+      if (p === "/api/v1/retag") return reply(res, 200, [
+        { artistId: 20, albumId: 905, trackFileId: 7, path: "/media/music/Metallica/Ride the Lightning [1984]/5-01 - Fight Fire.flac", changes: [{ field: "Album", oldValue: "Live at the Lyceum Theatre", newValue: "Ride the Lightning" }, { field: "Disc Number", oldValue: "1", newValue: "5" }] },
+        { artistId: 20, albumId: 905, trackFileId: 8, path: "/media/music/Metallica/Ride the Lightning [1984]/5-02 - Ride.flac", changes: [{ field: "Album", oldValue: "Live at the Lyceum Theatre", newValue: "Ride the Lightning" }] },
+      ]);
+      if (p === "/api/v1/config/metadataProvider") return reply(res, 200, { metadataSource: "", writeAudioTags: "newFiles", scrubAudioTags: false, id: 1 });
       if (p === "/api/v1/config/naming" && req.method === "GET") return reply(res, 200, naming);
       if (p === "/api/v1/config/naming/1" && req.method === "PUT") { naming = body; return reply(res, 202, naming); }
       return reply(res, 404, { message: "not found" });
@@ -167,4 +172,29 @@ test("ARR_READ_ONLY refuses the new write tools", async () => {
   const { isError } = await call("lidarr_rename_files", { artistId: 20, confirmed: true }, true);
   assert.equal(isError, true);
   assert.equal(requests.length, 0);
+});
+
+test("lidarr_get_retag_preview summarises album title changes", async () => {
+  const { data } = await call("lidarr_get_retag_preview", { artistId: 20, albumId: 905 });
+  assert.equal(data.fileCount, 2);
+  assert.deepEqual(data.fieldCounts, { Album: 2, "Disc Number": 1 });
+  assert.deepEqual(data.albumTitleChanges, [{ change: "Live at the Lyceum Theatre → Ride the Lightning", files: 2 }]);
+  assert.deepEqual(requests[0].query, { artistId: "20", albumId: "905" });
+});
+
+test("lidarr_retag_files needs confirmed: true", async () => {
+  const { isError } = await call("lidarr_retag_files", { artistId: 20, confirmed: false });
+  assert.equal(isError, true);
+  assert.equal(requests.length, 0);
+});
+
+test("lidarr_retag_files retags exactly the previewed files", async () => {
+  const { data } = await call("lidarr_retag_files", { artistId: 20, albumId: 905, confirmed: true });
+  assert.equal(data.fileCount, 2);
+  assert.deepEqual(requests.find(r => r.method === "POST").body, { name: "RetagFiles", artistId: 20, files: [7, 8] });
+});
+
+test("lidarr_get_tagging_settings reads the metadata provider config", async () => {
+  const { data } = await call("lidarr_get_tagging_settings", {});
+  assert.deepEqual(data, { writeAudioTags: "newFiles", scrubAudioTags: false, metadataSource: "" });
 });

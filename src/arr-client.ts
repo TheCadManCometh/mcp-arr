@@ -1119,6 +1119,35 @@ export class LidarrClient extends ArrClient {
   }
 
   /**
+   * Preview the tag changes Lidarr would write for an artist (optionally one album)
+   */
+  async getRetagPreview(artistId: number, albumId?: number): Promise<LidarrRetagPreview[]> {
+    const params = new URLSearchParams({ artistId: pathId(artistId) });
+    if (albumId) params.append('albumId', pathId(albumId));
+    return this['request']<LidarrRetagPreview[]>(`/retag?${params.toString()}`);
+  }
+
+  /**
+   * Write Lidarr's tags to exactly the files in the current retag preview
+   */
+  async retagFiles(artistId: number, albumId?: number): Promise<{ command?: LidarrCommand; files: LidarrRetagPreview[] }> {
+    const files = await this.getRetagPreview(artistId, albumId);
+    if (files.length === 0) return { files };
+    const command = await this['request']<LidarrCommand>('/command', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'RetagFiles', artistId: Number(pathId(artistId)), files: files.map(f => f.trackFileId) }),
+    });
+    return { command, files };
+  }
+
+  /**
+   * Read the tag-writing settings (Settings > Metadata > Tagging)
+   */
+  async getTaggingSettings(): Promise<Record<string, unknown>> {
+    return this['request']<Record<string, unknown>>('/config/metadataProvider');
+  }
+
+  /**
    * Update naming settings. Only the given fields change.
    */
   async updateNamingConfig(changes: LidarrNamingChanges): Promise<{ before: NamingConfig; after: NamingConfig }> {
@@ -1166,6 +1195,15 @@ export interface LidarrRenamePreview {
   trackNumbers?: number[];
   existingPath: string;
   newPath: string;
+}
+
+export interface LidarrRetagPreview {
+  artistId: number;
+  albumId: number;
+  trackFileId: number;
+  trackNumbers?: number[];
+  path: string;
+  changes?: Array<{ field: string; oldValue?: string; newValue?: string }>;
 }
 
 export interface LidarrNamingChanges {

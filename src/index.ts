@@ -1181,6 +1181,40 @@ if (clients.lidarr) {
       },
     },
     {
+      name: "lidarr_get_retag_preview",
+      annotations: READ_ONLY,
+      description: "Preview the tag changes Lidarr would write to an artist's files (optionally one album) so they match the release Lidarr has on record: per file, each field's old and new value, plus a summary of how album titles would change. Nothing changes.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          artistId: { type: "integer", minimum: 1 },
+          albumId: { type: "integer", minimum: 1, description: "Limit to one album (optional)" },
+          limit: { type: "integer", minimum: 1, maximum: 2000, description: "Max files to list in detail (default 50); the summary covers all files" },
+        },
+        required: ["artistId"],
+      },
+    },
+    {
+      name: "lidarr_retag_files",
+      annotations: OVERWRITES,
+      description: "Rewrite the tags in an artist's files (optionally one album) to match Lidarr's release data. Changes exactly the files shown by lidarr_get_retag_preview. Requires confirmed: true. Media players (Plex) need a library scan afterwards.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          artistId: { type: "integer", minimum: 1 },
+          albumId: { type: "integer", minimum: 1, description: "Limit to one album (optional)" },
+          confirmed: { type: "boolean", description: "Must be true; confirms the user approved the retag" },
+        },
+        required: ["artistId", "confirmed"],
+      },
+    },
+    {
+      name: "lidarr_get_tagging_settings",
+      annotations: READ_ONLY,
+      description: "Read Lidarr's tag-writing settings (Settings > Metadata): whether Lidarr writes tags to new files, all files or none, and whether it scrubs existing tags.",
+      inputSchema: { type: "object" as const, properties: {}, required: [] },
+    },
+    {
       name: "lidarr_update_naming",
       annotations: OVERWRITES,
       description: "Change Lidarr's naming settings. Only the fields given change; returns the settings before and after. New formats apply to new imports; existing files move only when renamed (lidarr_rename_files). Requires confirmed: true.",
@@ -2965,6 +2999,50 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           command: summarizeLidarrCommand(command),
           nextStep: "Check lidarr_get_command, then lidarr_get_track_files to confirm the new paths. Old folders that held artwork may remain (check with lidarr_browse_folder).",
         });
+      }
+
+      case "lidarr_get_retag_preview": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { artistId, albumId, limit = 50 } = args as { artistId: number; albumId?: number; limit?: number };
+        const preview = await clients.lidarr.getRetagPreview(artistId, albumId);
+        const fieldCounts: Record<string, number> = {};
+        const albumChanges = new Map<string, number>();
+        for (const p of preview) {
+          for (const c of p.changes ?? []) {
+            fieldCounts[c.field] = (fieldCounts[c.field] ?? 0) + 1;
+            if (/^album$/i.test(c.field)) {
+              const key = `${c.oldValue ?? ''} → ${c.newValue ?? ''}`;
+              albumChanges.set(key, (albumChanges.get(key) ?? 0) + 1);
+            }
+          }
+        }
+        return jsonText({
+          fileCount: preview.length,
+          fieldCounts,
+          albumTitleChanges: [...albumChanges.entries()].map(([change, files]) => ({ change, files })),
+          files: preview.slice(0, limit).map(p => ({ trackFileId: p.trackFileId, albumId: p.albumId, path: p.path, changes: p.changes })),
+          truncated: preview.length > limit,
+        });
+      }
+
+      case "lidarr_retag_files": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { artistId, albumId, confirmed } = args as { artistId: number; albumId?: number; confirmed: boolean };
+        if (confirmed !== true) return textError("Set confirmed: true after the user approves the retag (check lidarr_get_retag_preview first)");
+        const { command, files } = await clients.lidarr.retagFiles(artistId, albumId);
+        if (!command) return jsonText({ submitted: false, message: "Nothing to retag; tags already match Lidarr's data." });
+        return jsonText({
+          submitted: true,
+          fileCount: files.length,
+          command: summarizeLidarrCommand(command),
+          nextStep: "Check lidarr_get_command, then rescan the music library in Plex so it reads the new tags.",
+        });
+      }
+
+      case "lidarr_get_tagging_settings": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const s = await clients.lidarr.getTaggingSettings();
+        return jsonText({ writeAudioTags: s.writeAudioTags, scrubAudioTags: s.scrubAudioTags, metadataSource: s.metadataSource });
       }
 
       case "lidarr_update_naming": {

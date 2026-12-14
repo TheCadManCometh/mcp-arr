@@ -26,6 +26,7 @@ const WRITE_TOOLS = [
   "lidarr_refresh_artist",
   "lidarr_rescan_folders",
   "lidarr_rename_files",
+  "lidarr_retag_files",
   "lidarr_update_naming",
   "prowlarr_test_indexers",
 ];
