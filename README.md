@@ -360,6 +360,15 @@ Inspect existing episode and movie files with paginated summary or full MediaInf
 | `lidarr_retag_files` | Rewrite an artist's (or album's) tags to match Lidarr's release data; needs `confirmed: true` |
 | `lidarr_get_artist_genres` | Every artist's MusicBrainz ID and genres, compact (for genre syncing) |
 | `lidarr_get_tagging_settings` | Read the tag-writing settings (write to new/all files, scrub) |
+| `lidarr_get_album_editions` | List an album's editions (MusicBrainz releases) and which one is selected |
+| `lidarr_set_album_edition` | Select the edition Lidarr tracks; needs `confirmed: true` |
+| `lidarr_set_album_monitoring` | Monitor or unmonitor albums; needs `confirmed: true` |
+| `lidarr_set_artist_monitoring` | Set an artist's monitored flag and Monitor New Albums; needs `confirmed: true` |
+| `lidarr_get_album_tracks` | List an edition's tracks with IDs and whether each has a file |
+| `lidarr_search_releases` | Search indexers for an album and list results; downloads nothing |
+| `lidarr_grab_release` | Download one exact search result; needs `confirmed: true` |
+| `lidarr_get_manual_import_candidates` | Scan a folder for importable files with suggested matches |
+| `lidarr_manual_import` | Import chosen files as chosen tracks (copy or move); needs `confirmed: true` |
 | `lidarr_get_albums` | List albums for an artist (shows missing vs available) |
 | `lidarr_search_album` | Trigger search for a specific album |
 | `lidarr_search_missing` | Trigger search for all missing albums for an artist |

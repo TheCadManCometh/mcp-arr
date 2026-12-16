@@ -28,6 +28,11 @@ const WRITE_TOOLS = [
   "lidarr_rename_files",
   "lidarr_retag_files",
   "lidarr_update_naming",
+  "lidarr_set_album_edition",
+  "lidarr_set_album_monitoring",
+  "lidarr_set_artist_monitoring",
+  "lidarr_grab_release",
+  "lidarr_manual_import",
   "prowlarr_test_indexers",
 ];
 

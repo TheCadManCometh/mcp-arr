@@ -1809,6 +1809,346 @@
     }
   },
   {
+    "name": "lidarr_get_album_editions",
+    "description": "List the editions (MusicBrainz releases) Lidarr knows for an album: format, track count, country, label and which one is selected.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "albumId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Album ID from lidarr_get_albums"
+        }
+      },
+      "required": [
+        "albumId"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_set_album_edition",
+    "description": "Select which edition of an album Lidarr tracks (Edit Album > Release). Turns off automatic edition switching unless anyReleaseOk is true. Files already on disk are not changed. Requires confirmed: true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "albumId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Album ID"
+        },
+        "releaseId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Edition ID from lidarr_get_album_editions"
+        },
+        "anyReleaseOk": {
+          "type": "boolean",
+          "description": "Let Lidarr switch to another edition on import (default false)"
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "Must be true; confirms the user approved the change"
+        }
+      },
+      "required": [
+        "albumId",
+        "releaseId",
+        "confirmed"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_set_album_monitoring",
+    "description": "Monitor or unmonitor albums. Does not start a search, but monitored albums of a monitored artist can be downloaded automatically later. Requires confirmed: true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "albumIds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "minItems": 1,
+          "maxItems": 200
+        },
+        "monitored": {
+          "type": "boolean"
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "Must be true; confirms the user approved the change"
+        }
+      },
+      "required": [
+        "albumIds",
+        "monitored",
+        "confirmed"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_set_artist_monitoring",
+    "description": "Change an artist's monitored flag and/or whether newly listed albums are monitored (Monitor New Albums). Album flags are not changed. Requires confirmed: true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "artistId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Artist ID"
+        },
+        "monitored": {
+          "type": "boolean"
+        },
+        "monitorNewItems": {
+          "type": "string",
+          "enum": [
+            "all",
+            "none",
+            "new"
+          ]
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "Must be true; confirms the user approved the change"
+        }
+      },
+      "required": [
+        "artistId",
+        "confirmed"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_get_album_tracks",
+    "description": "List the tracks of an album's selected edition (or of a given edition): track ID, disc, number, title, length and whether a file is on disk.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "albumId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Album ID (use this or releaseId)"
+        },
+        "releaseId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Edition ID from lidarr_get_album_editions (use this or albumId)"
+        }
+      },
+      "required": []
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_search_releases",
+    "description": "Search the indexers for an album and list the results with quality, size, seeders and Lidarr's rejection reasons. Nothing is downloaded.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "albumId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Album ID"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 200,
+          "description": "Max results to list (default 40)"
+        }
+      },
+      "required": [
+        "albumId"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_grab_release",
+    "description": "Download one exact release found by lidarr_search_releases. Any rejection reasons must be acknowledged word for word. Requires confirmed: true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "albumId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Album ID"
+        },
+        "indexerId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Indexer ID from the search result"
+        },
+        "guid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4096
+        },
+        "acknowledgedRejections": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Exact rejection reasons the user accepts"
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "Must be true; confirms the user approved the download"
+        }
+      },
+      "required": [
+        "albumId",
+        "indexerId",
+        "guid",
+        "confirmed"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_get_manual_import_candidates",
+    "description": "Scan a folder for audio files Lidarr could import: path, size, quality, Lidarr's suggested album and tracks, and rejection reasons. Nothing is imported.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string",
+          "description": "Absolute path inside the Lidarr container"
+        },
+        "artistId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Match against this artist (optional)"
+        }
+      },
+      "required": [
+        "folder"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_manual_import",
+    "description": "Import chosen files as chosen tracks of an album's selected edition. importMode copy (default) keeps the originals; with hardlinks on, the library file and the original can share data, so later tag changes may show in both. Refuses tracks that already have a file unless replaceExistingFiles is true. Requires confirmed: true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string",
+          "description": "Folder given to lidarr_get_manual_import_candidates"
+        },
+        "artistId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Artist ID"
+        },
+        "albumId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Album ID"
+        },
+        "releaseId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Selected edition ID"
+        },
+        "files": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 200,
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "trackIds": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "minItems": 1,
+                "description": "Track IDs from lidarr_get_album_tracks"
+              }
+            },
+            "required": [
+              "path",
+              "trackIds"
+            ]
+          }
+        },
+        "importMode": {
+          "type": "string",
+          "enum": [
+            "copy",
+            "move"
+          ]
+        },
+        "replaceExistingFiles": {
+          "type": "boolean",
+          "description": "Replace files already on those tracks (default false)"
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "Must be true; confirms the user approved the import"
+        }
+      },
+      "required": [
+        "folder",
+        "artistId",
+        "albumId",
+        "releaseId",
+        "files",
+        "confirmed"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "prowlarr_get_indexers",
     "description": "Get all configured indexers in Prowlarr",
     "inputSchema": {

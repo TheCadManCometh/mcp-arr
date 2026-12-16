@@ -34,6 +34,8 @@ import {
   ArrService,
   ArrValidationError,
   LidarrCommand,
+  LidarrAlbumRelease,
+  Artist,
   LidarrNamingChanges,
 } from "./arr-client.js";
 import { trashClient, TrashService } from "./trash-client.js";
@@ -1243,6 +1245,146 @@ if (clients.lidarr) {
         },
         required: ["confirmed"],
       },
+    },
+    {
+      name: "lidarr_get_album_editions",
+      annotations: READ_ONLY,
+      description: "List the editions (MusicBrainz releases) Lidarr knows for an album: format, track count, country, label and which one is selected.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          albumId: { type: "integer", minimum: 1, description: "Album ID from lidarr_get_albums" },
+        },
+        required: ["albumId"],
+      },
+    },
+    {
+      name: "lidarr_set_album_edition",
+      annotations: OVERWRITES,
+      description: "Select which edition of an album Lidarr tracks (Edit Album > Release). Turns off automatic edition switching unless anyReleaseOk is true. Files already on disk are not changed. Requires confirmed: true.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          albumId: { type: "integer", minimum: 1, description: "Album ID" },
+          releaseId: { type: "integer", minimum: 1, description: "Edition ID from lidarr_get_album_editions" },
+          anyReleaseOk: { type: "boolean", description: "Let Lidarr switch to another edition on import (default false)" },
+          confirmed: { type: "boolean", description: "Must be true; confirms the user approved the change" },
+        },
+        required: ["albumId", "releaseId", "confirmed"],
+      },
+    },
+    {
+      name: "lidarr_set_album_monitoring",
+      annotations: OVERWRITES,
+      description: "Monitor or unmonitor albums. Does not start a search, but monitored albums of a monitored artist can be downloaded automatically later. Requires confirmed: true.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          albumIds: { type: "array", items: { type: "integer", minimum: 1 }, minItems: 1, maxItems: 200 },
+          monitored: { type: "boolean" },
+          confirmed: { type: "boolean", description: "Must be true; confirms the user approved the change" },
+        },
+        required: ["albumIds", "monitored", "confirmed"],
+      },
+    },
+    {
+      name: "lidarr_set_artist_monitoring",
+      annotations: OVERWRITES,
+      description: "Change an artist's monitored flag and/or whether newly listed albums are monitored (Monitor New Albums). Album flags are not changed. Requires confirmed: true.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          artistId: { type: "integer", minimum: 1, description: "Artist ID" },
+          monitored: { type: "boolean" },
+          monitorNewItems: { type: "string", enum: ["all", "none", "new"] },
+          confirmed: { type: "boolean", description: "Must be true; confirms the user approved the change" },
+        },
+        required: ["artistId", "confirmed"],
+      },
+    },
+    {
+      name: "lidarr_get_album_tracks",
+      annotations: READ_ONLY,
+      description: "List the tracks of an album's selected edition (or of a given edition): track ID, disc, number, title, length and whether a file is on disk.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          albumId: { type: "integer", minimum: 1, description: "Album ID (use this or releaseId)" },
+          releaseId: { type: "integer", minimum: 1, description: "Edition ID from lidarr_get_album_editions (use this or albumId)" },
+        },
+        required: [],
+      },
+    },
+    {
+      name: "lidarr_search_releases",
+      annotations: READ_ONLY,
+      description: "Search the indexers for an album and list the results with quality, size, seeders and Lidarr's rejection reasons. Nothing is downloaded.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          albumId: { type: "integer", minimum: 1, description: "Album ID" },
+          limit: { type: "integer", minimum: 1, maximum: 200, description: "Max results to list (default 40)" },
+        },
+        required: ["albumId"],
+      },
+    },
+    {
+      name: "lidarr_grab_release",
+      annotations: TRIGGERS_SEARCH,
+      description: "Download one exact release found by lidarr_search_releases. Any rejection reasons must be acknowledged word for word. Requires confirmed: true.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          albumId: { type: "integer", minimum: 1, description: "Album ID" },
+          indexerId: { type: "integer", minimum: 1, description: "Indexer ID from the search result" },
+          guid: { type: "string", minLength: 1, maxLength: 4096 },
+          acknowledgedRejections: { type: "array", items: { type: "string" }, description: "Exact rejection reasons the user accepts" },
+          confirmed: { type: "boolean", description: "Must be true; confirms the user approved the download" },
+        },
+        required: ["albumId", "indexerId", "guid", "confirmed"],
+      },
+    },
+    {
+      name: "lidarr_get_manual_import_candidates",
+      annotations: READ_ONLY,
+      description: "Scan a folder for audio files Lidarr could import: path, size, quality, Lidarr's suggested album and tracks, and rejection reasons. Nothing is imported.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          folder: { type: "string", description: "Absolute path inside the Lidarr container" },
+          artistId: { type: "integer", minimum: 1, description: "Match against this artist (optional)" },
+        },
+        required: ["folder"],
+      },
+    },
+    {
+      name: "lidarr_manual_import",
+      annotations: OVERWRITES,
+      description: "Import chosen files as chosen tracks of an album's selected edition. importMode copy (default) keeps the originals; with hardlinks on, the library file and the original can share data, so later tag changes may show in both. Refuses tracks that already have a file unless replaceExistingFiles is true. Requires confirmed: true.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          folder: { type: "string", description: "Folder given to lidarr_get_manual_import_candidates" },
+          artistId: { type: "integer", minimum: 1, description: "Artist ID" },
+          albumId: { type: "integer", minimum: 1, description: "Album ID" },
+          releaseId: { type: "integer", minimum: 1, description: "Selected edition ID" },
+          files: {
+            type: "array", minItems: 1, maxItems: 200,
+            items: {
+              type: "object",
+              properties: {
+                path: { type: "string" },
+                trackIds: { type: "array", items: { type: "integer", minimum: 1 }, minItems: 1, description: "Track IDs from lidarr_get_album_tracks" },
+              },
+              required: ["path", "trackIds"],
+            },
+          },
+          importMode: { type: "string", enum: ["copy", "move"] },
+          replaceExistingFiles: { type: "boolean", description: "Replace files already on those tracks (default false)" },
+          confirmed: { type: "boolean", description: "Must be true; confirms the user approved the import" },
+        },
+        required: ["folder", "artistId", "albumId", "releaseId", "files", "confirmed"],
+      },
     }
   );
 }
@@ -1523,6 +1665,22 @@ function summarizeLidarrCommand(command: LidarrCommand) {
     started: command.started,
     ended: command.ended,
     duration: command.duration,
+  };
+}
+
+function summarizeEdition(r: LidarrAlbumRelease) {
+  return {
+    id: r.id,
+    title: r.title,
+    disambiguation: r.disambiguation || undefined,
+    format: r.format,
+    discs: r.mediumCount,
+    tracks: r.trackCount,
+    country: r.country,
+    label: r.label,
+    status: r.status,
+    musicBrainzId: r.foreignReleaseId,
+    selected: r.monitored,
   };
 }
 
@@ -2911,6 +3069,127 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             text: JSON.stringify(profiles.map(p => ({ id: p.id, name: p.name })), null, 2),
           }],
         };
+      }
+
+      case "lidarr_get_album_editions": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { albumId } = args as { albumId: number };
+        const album = await clients.lidarr.getAlbumById(albumId);
+        const releases = (album.releases ?? []) as unknown as LidarrAlbumRelease[];
+        return jsonText({
+          album: { id: album.id, title: album.title, monitored: album.monitored, anyReleaseOk: album.anyReleaseOk },
+          count: releases.length,
+          editions: releases.map(summarizeEdition),
+        });
+      }
+
+      case "lidarr_set_album_edition": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { albumId, releaseId, anyReleaseOk = false, confirmed } = args as { albumId: number; releaseId: number; anyReleaseOk?: boolean; confirmed: boolean };
+        if (confirmed !== true) return textError("Set confirmed: true after the user approves the edition change");
+        const { before, after } = await clients.lidarr.setAlbumEdition(albumId, releaseId, anyReleaseOk);
+        if (after?.id !== releaseId) return textError("Lidarr did not select that edition; check lidarr_get_album_editions");
+        return jsonText({ albumId, anyReleaseOk, before: before && summarizeEdition(before), after: summarizeEdition(after) });
+      }
+
+      case "lidarr_set_album_monitoring": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { albumIds, monitored, confirmed } = args as { albumIds: number[]; monitored: boolean; confirmed: boolean };
+        if (confirmed !== true) return textError("Set confirmed: true after the user approves the monitoring change");
+        const albums = await clients.lidarr.setAlbumsMonitored(albumIds, monitored);
+        return jsonText({ albums: albums.map(a => ({ id: a.id, title: a.title, monitored: a.monitored })) });
+      }
+
+      case "lidarr_set_artist_monitoring": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { artistId, monitored, monitorNewItems, confirmed } = args as { artistId: number; monitored?: boolean; monitorNewItems?: string; confirmed: boolean };
+        if (confirmed !== true) return textError("Set confirmed: true after the user approves the monitoring change");
+        if (monitored === undefined && monitorNewItems === undefined) return textError("Give monitored, monitorNewItems or both");
+        const artist = await clients.lidarr.setArtistMonitoring(artistId, {
+          ...(monitored !== undefined ? { monitored } : {}),
+          ...(monitorNewItems !== undefined ? { monitorNewItems } : {}),
+        }) as Artist & { monitorNewItems?: string };
+        return jsonText({ id: artist.id, artistName: artist.artistName, monitored: artist.monitored, monitorNewItems: artist.monitorNewItems });
+      }
+
+      case "lidarr_get_album_tracks": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { albumId, releaseId } = (args ?? {}) as { albumId?: number; releaseId?: number };
+        if (!albumId && !releaseId) return textError("albumId or releaseId is required");
+        const tracks = await clients.lidarr.getTracks({ albumId, albumReleaseId: releaseId });
+        return jsonText({
+          count: tracks.length,
+          withFiles: tracks.filter(t => t.hasFile).length,
+          tracks: tracks
+            .sort((a, b) => (a.mediumNumber ?? 0) - (b.mediumNumber ?? 0) || (a.absoluteTrackNumber ?? 0) - (b.absoluteTrackNumber ?? 0))
+            .map(t => ({ id: t.id, disc: t.mediumNumber, number: t.trackNumber, title: t.title, seconds: Math.round((t.duration ?? 0) / 1000), hasFile: t.hasFile === true })),
+        });
+      }
+
+      case "lidarr_search_releases": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { albumId, limit = 40 } = args as { albumId: number; limit?: number };
+        const releases = await clients.lidarr.searchReleases(albumId);
+        return jsonText({
+          count: releases.length,
+          approved: releases.filter(r => !r.rejected).length,
+          releases: releases.slice(0, limit).map(r => ({
+            title: r.title,
+            quality: r.quality?.quality?.name,
+            size: formatBytes(r.size || 0),
+            indexer: r.indexer,
+            indexerId: r.indexerId,
+            protocol: r.protocol,
+            seeders: r.seeders,
+            ageDays: r.age,
+            rejected: r.rejected === true,
+            rejections: r.rejections ?? [],
+            guid: r.guid,
+          })),
+          truncated: releases.length > limit,
+        });
+      }
+
+      case "lidarr_grab_release": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { albumId, indexerId, guid, acknowledgedRejections = [], confirmed } = args as { albumId: number; indexerId: number; guid: string; acknowledgedRejections?: string[]; confirmed: boolean };
+        if (confirmed !== true) return textError("Set confirmed: true after the user approves this download");
+        const release = await clients.lidarr.grabRelease(albumId, indexerId, guid, acknowledgedRejections);
+        return jsonText({ submitted: true, title: release.title, quality: release.quality?.quality?.name, indexer: release.indexer, nextStep: "Check lidarr_get_queue." });
+      }
+
+      case "lidarr_get_manual_import_candidates": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { folder, artistId } = args as { folder: string; artistId?: number };
+        const candidates = await clients.lidarr.getManualImportCandidates(folder, artistId);
+        return jsonText({
+          count: candidates.length,
+          files: candidates.map(c => ({
+            path: c.path,
+            size: formatBytes(c.size || 0),
+            quality: c.quality?.quality?.name,
+            album: c.album ? { id: c.album.id, title: c.album.title, releaseId: c.albumReleaseId } : undefined,
+            tracks: (c.tracks ?? []).map(t => ({ id: t.id, title: t.title })),
+            rejections: (c.rejections ?? []).map(r => r.reason),
+          })),
+        });
+      }
+
+      case "lidarr_manual_import": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { folder, artistId, albumId, releaseId, files, importMode = "copy", replaceExistingFiles = false, confirmed } = args as {
+          folder: string; artistId: number; albumId: number; releaseId: number; files: Array<{ path: string; trackIds: number[] }>;
+          importMode?: "copy" | "move"; replaceExistingFiles?: boolean; confirmed: boolean;
+        };
+        if (confirmed !== true) return textError("Set confirmed: true after the user approves the import");
+        const command = await clients.lidarr.manualImport({ folder, artistId, albumId, albumReleaseId: releaseId, files, importMode, replaceExistingFiles });
+        return jsonText({
+          submitted: true,
+          fileCount: files.length,
+          importMode,
+          command: summarizeLidarrCommand(command),
+          nextStep: "Check lidarr_get_command, then lidarr_get_album_tracks to confirm the files.",
+        });
       }
 
       case "lidarr_refresh_artist": {

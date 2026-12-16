@@ -1158,6 +1158,186 @@ export class LidarrClient extends ArrClient {
     const after = await this.getNamingConfig();
     return { before, after };
   }
+
+  /**
+   * Get the tracks of an album's selected edition, or of one given edition
+   */
+  async getTracks(filter: { albumId?: number; albumReleaseId?: number }): Promise<LidarrTrack[]> {
+    if (filter.albumReleaseId) return this['request']<LidarrTrack[]>(`/track?albumReleaseId=${pathId(filter.albumReleaseId)}`);
+    if (filter.albumId) return this['request']<LidarrTrack[]>(`/track?albumId=${pathId(filter.albumId)}`);
+    throw new ArrValidationError('albumId or albumReleaseId is required');
+  }
+
+  /**
+   * Select which edition (MusicBrainz release) of an album Lidarr tracks.
+   * Everything else on the album is sent back unchanged.
+   */
+  async setAlbumEdition(albumId: number, releaseId: number, anyReleaseOk: boolean): Promise<{ before?: LidarrAlbumRelease; after?: LidarrAlbumRelease }> {
+    const album = await this.getAlbumById(albumId) as Album & { releases: LidarrAlbumRelease[] };
+    const releases = album.releases ?? [];
+    if (!releases.some(r => r.id === releaseId)) {
+      throw new ArrValidationError(`Edition ${releaseId} does not belong to album ${albumId}; check lidarr_get_album_editions`);
+    }
+    const updated = { ...album, anyReleaseOk, releases: releases.map(r => ({ ...r, monitored: r.id === releaseId })) };
+    await this['request']<unknown>(`/album/${pathId(albumId)}`, { method: 'PUT', body: JSON.stringify(updated) });
+    const after = await this.getAlbumById(albumId) as Album & { releases: LidarrAlbumRelease[] };
+    return { before: releases.find(r => r.monitored), after: (after.releases ?? []).find(r => r.monitored) };
+  }
+
+  /**
+   * Monitor or unmonitor albums
+   */
+  async setAlbumsMonitored(albumIds: number[], monitored: boolean): Promise<Album[]> {
+    if (!albumIds.length) throw new ArrValidationError('Give at least one album ID');
+    const ids = albumIds.map(id => Number(pathId(id)));
+    return this['request']<Album[]>('/album/monitor', { method: 'PUT', body: JSON.stringify({ albumIds: ids, monitored }) });
+  }
+
+  /**
+   * Change an artist's monitored flag and/or what happens to newly listed albums.
+   * The bulk editor endpoint changes only the fields it is sent.
+   */
+  async setArtistMonitoring(artistId: number, changes: { monitored?: boolean; monitorNewItems?: string }): Promise<Artist> {
+    await this['request']<unknown>('/artist/editor', { method: 'PUT', body: JSON.stringify({ artistIds: [Number(pathId(artistId))], ...changes }) });
+    return this.getArtistById(artistId);
+  }
+
+  /**
+   * Search the indexers for an album and return every result. Nothing is downloaded.
+   */
+  async searchReleases(albumId: number): Promise<LidarrRelease[]> {
+    return this['request']<LidarrRelease[]>(`/release?albumId=${pathId(albumId)}`);
+  }
+
+  /**
+   * Download one exact release from a fresh search. Every rejection Lidarr gives must be acknowledged.
+   */
+  async grabRelease(albumId: number, indexerId: number, guid: string, acknowledgedRejections: string[]): Promise<LidarrRelease> {
+    const matches = (await this.searchReleases(albumId)).filter(r => r.indexerId === indexerId && r.guid === guid);
+    const release = matches[0];
+    if (matches.length !== 1 || !release) throw new ArrValidationError('Selected release is missing or ambiguous; run lidarr_search_releases again');
+    const reasons = release.rejections ?? [];
+    if ((release.rejected && reasons.length === 0) || reasons.some(r => !acknowledgedRejections.includes(r)) || acknowledgedRejections.some(r => !reasons.includes(r))) {
+      throw new ArrValidationError(`Release rejections are not acknowledged or have changed: ${reasons.join('; ') || 'none given'}`);
+    }
+    if (release.downloadAllowed !== true) throw new ArrValidationError('Lidarr reports that this release cannot be downloaded');
+    await this['request']<unknown>('/release', { method: 'POST', body: JSON.stringify({ guid, indexerId }) });
+    return release;
+  }
+
+  /**
+   * Scan a folder for audio files Lidarr could import, with its suggested match for each
+   */
+  async getManualImportCandidates(folder: string, artistId?: number): Promise<LidarrImportCandidate[]> {
+    const params = new URLSearchParams({ folder: checkAbsolutePath(folder), filterExistingFiles: 'true', replaceExistingFiles: 'false' });
+    if (artistId) params.append('artistId', pathId(artistId));
+    return this['request']<LidarrImportCandidate[]>(`/manualimport?${params.toString()}`);
+  }
+
+  /**
+   * Import chosen files as chosen tracks. Quality comes from a fresh scan, and
+   * each track must belong to the given edition.
+   */
+  async manualImport(selection: LidarrImportSelection): Promise<LidarrCommand> {
+    const { folder, artistId, albumId, albumReleaseId, files, importMode, replaceExistingFiles } = selection;
+    if (!files.length || files.some(f => typeof f.path !== 'string' || !Array.isArray(f.trackIds) || !f.trackIds.length)) {
+      throw new ArrValidationError('Give at least one file, each with a path and at least one track ID');
+    }
+    const paths = new Set(files.map(f => f.path));
+    const trackIds = files.flatMap(f => f.trackIds);
+    if (paths.size !== files.length || new Set(trackIds).size !== trackIds.length) {
+      throw new ArrValidationError('Each file and each track can be used only once');
+    }
+    const album = await this.getAlbumById(albumId) as Album & { releases: LidarrAlbumRelease[] };
+    if (album.artistId !== artistId) throw new ArrValidationError(`Album ${albumId} does not belong to artist ${artistId}`);
+    if (!(album.releases ?? []).some(r => r.id === albumReleaseId && r.monitored)) {
+      throw new ArrValidationError(`Edition ${albumReleaseId} is not the selected edition of album ${albumId}; use lidarr_set_album_edition first`);
+    }
+    const tracks = new Map((await this.getTracks({ albumReleaseId })).map(t => [t.id, t]));
+    for (const id of trackIds) {
+      const track = tracks.get(id);
+      if (!track) throw new ArrValidationError(`Track ${id} is not on edition ${albumReleaseId}`);
+      if (track.hasFile && !replaceExistingFiles) throw new ArrValidationError(`Track ${id} (${track.title}) already has a file; set replaceExistingFiles to replace it`);
+    }
+    const candidates = await this.getManualImportCandidates(folder, artistId);
+    const selected = files.map(file => {
+      const candidate = candidates.find(c => c.path === file.path);
+      if (!candidate) throw new ArrValidationError(`File not found in the folder scan: ${file.path}`);
+      if (!candidate.quality?.quality?.id) throw new ArrValidationError(`Unknown quality: ${file.path}`);
+      return {
+        path: file.path, artistId, albumId, albumReleaseId, trackIds: file.trackIds,
+        quality: candidate.quality, releaseGroup: candidate.releaseGroup, indexerFlags: candidate.indexerFlags ?? 0,
+        disableReleaseSwitching: true,
+      };
+    });
+    return this['request']<LidarrCommand>('/command', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'ManualImport', files: selected, importMode, replaceExistingFiles }),
+    });
+  }
+}
+
+export interface LidarrAlbumRelease {
+  id: number;
+  foreignReleaseId: string;
+  title: string;
+  status?: string;
+  disambiguation?: string;
+  trackCount: number;
+  mediumCount?: number;
+  format?: string;
+  country?: string[];
+  label?: string[];
+  monitored: boolean;
+}
+
+export interface LidarrTrack {
+  id: number;
+  albumId: number;
+  title: string;
+  trackNumber?: string;
+  absoluteTrackNumber?: number;
+  mediumNumber?: number;
+  duration?: number;
+  hasFile?: boolean;
+}
+
+export interface LidarrRelease {
+  guid: string;
+  indexerId: number;
+  indexer?: string;
+  title: string;
+  size?: number;
+  quality?: { quality?: { name?: string } };
+  protocol?: string;
+  seeders?: number;
+  age?: number;
+  rejected?: boolean;
+  rejections?: string[];
+  downloadAllowed?: boolean;
+}
+
+export interface LidarrImportCandidate {
+  path: string;
+  name?: string;
+  size?: number;
+  album?: { id: number; title: string };
+  albumReleaseId?: number;
+  tracks?: LidarrTrack[];
+  quality?: { quality?: { id?: number; name?: string } };
+  releaseGroup?: string;
+  indexerFlags?: number;
+  rejections?: Array<{ reason: string }>;
+}
+
+export interface LidarrImportSelection {
+  folder: string;
+  artistId: number;
+  albumId: number;
+  albumReleaseId: number;
+  files: Array<{ path: string; trackIds: number[] }>;
+  importMode: 'copy' | 'move';
+  replaceExistingFiles: boolean;
 }
 
 export interface LidarrCommand {
