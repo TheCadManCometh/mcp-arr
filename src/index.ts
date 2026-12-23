@@ -2145,12 +2145,17 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         if (!clients.radarr) throw new Error("Radarr not configured");
         const { page = 1, pageSize = 25 } = (args ?? {}) as { page?: number; pageSize?: number };
         const result = await clients.radarr.getCutoffUnmet<Movie>(page, pageSize);
+        // Radarr's cutoff list leaves out movieFile, so take it from the library.
+        const files = new Map((await clients.radarr.getMovies()).map(m => [m.id, m.movieFile]));
         return jsonText({
           total: result.totalRecords, page, pageSize,
-          movies: result.records.map(m => ({
-            id: m.id, title: m.title, year: m.year, quality: m.movieFile?.quality?.quality?.name,
-            size: formatBytes(m.movieFile?.size || 0), qualityProfileId: m.qualityProfileId,
-          })),
+          movies: result.records.map(m => {
+            const file = m.movieFile ?? files.get(m.id);
+            return {
+              id: m.id, title: m.title, year: m.year, hasFile: file !== undefined, quality: file?.quality?.quality?.name,
+              size: formatBytes(file?.size || 0), qualityProfileId: m.qualityProfileId,
+            };
+          }),
         });
       }
 

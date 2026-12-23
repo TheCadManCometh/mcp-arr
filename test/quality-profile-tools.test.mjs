@@ -20,7 +20,8 @@ before(async () => {
       if (p === "/qualityprofile") return send([profile]);
       if (p === "/series/45") { if (req.method === "PUT") series = body; return send(series); }
       if (p === "/wanted/cutoff") return send({ totalRecords: 1, records: [{ id: 7, title: "X", year: 2020, seriesId: 45, seasonNumber: 1, episodeNumber: 2, qualityProfileId: 5,
-        series: { title: "Show", qualityProfileId: 5 }, movieFile: { size: 1024, quality: { quality: { name: "HDTV-720p" } } }, episodeFile: { quality: { quality: { name: "HDTV-720p" } } } }] });
+        series: { title: "Show", qualityProfileId: 5 }, episodeFile: { quality: { quality: { name: "HDTV-720p" } } } }] });
+      if (p === "/movie") return send([{ id: 7, movieFile: { size: 1024, quality: { quality: { name: "HDTV-720p" } } } }]);
       if (p === "/command") return send({ id: 9 }, 201);
       return send({}, 404);
     });
