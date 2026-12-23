@@ -337,6 +337,7 @@ Inspect existing episode and movie files with paginated summary or full MediaInf
 | `radarr_search_movie` | Trigger search to download a movie in your library |
 | `radarr_search_movies` | Bulk-trigger searches for multiple movie IDs at once |
 | `radarr_update_movie` | Update a movie's quality profile, monitored status, minimum availability, tags, or path |
+| `radarr_set_file_quality` | Correct the quality label of movie files (e.g. Unknown); needs `confirmed: true` |
 | `radarr_get_cutoff_unmet` | List monitored movies below their profile's Upgrade Until quality |
 | `radarr_delete_queue_item` | Remove an item from the download queue (optionally blocklist the release) |
 | `radarr_refresh_movie` | Trigger a metadata refresh for a specific movie in Radarr |

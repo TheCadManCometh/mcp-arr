@@ -929,6 +929,23 @@ export class RadarrClient extends ArrClient {
     return this['request']<RadarrMovieFile[]>(`/moviefile?movieId=${pathId(movieId)}`);
   }
 
+  /**
+   * Set the quality label of movie files (Manage Files > Edit quality), then read them back.
+   * Only the label changes; the file is not renamed, moved or re-encoded.
+   */
+  async setMovieFileQuality(movieFileIds: number[], qualityName: string): Promise<{ before: RadarrMovieFile[]; after: RadarrMovieFile[] }> {
+    const definitions = await this.getQualityDefinitions();
+    const quality = definitions.map(d => d.quality).find(q => q.name.toLowerCase() === qualityName.trim().toLowerCase());
+    if (!quality) throw new ArrValidationError(`"${qualityName}" is not a Radarr quality. Available: ${definitions.map(d => d.quality.name).join(', ')}`);
+    const read = () => Promise.all(movieFileIds.map(id => this['request']<RadarrMovieFile>(`/moviefile/${pathId(id)}`)));
+    const before = await read();
+    await this['request']<unknown>('/moviefile/editor', {
+      method: 'PUT',
+      body: JSON.stringify({ movieFileIds, quality: { quality, revision: { version: 1, real: 0, isRepack: false } } }),
+    });
+    return { before, after: await read() };
+  }
+
   constructor(config: ArrConfig) {
     super('radarr', config);
   }

@@ -923,6 +923,20 @@ if (clients.radarr) {
       },
     },
     {
+      name: "radarr_set_file_quality",
+      annotations: OVERWRITES,
+      description: "Correct the quality label of movie files, e.g. files shown as Unknown. Only Radarr's label changes; the files are not renamed or replaced. The label decides whether Radarr looks for upgrades, so check resolution and source first (radarr_get_movie_files). Requires confirmed: true.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          movieFileIds: { type: "array", minItems: 1, maxItems: 100, items: { type: "integer", minimum: 1 }, description: "File IDs (not movie IDs) from radarr_get_movie_files; all get the same quality" },
+          quality: { type: "string", description: "Quality name, e.g. Bluray-2160p or Remux-2160p" },
+          confirmed: { type: "boolean", description: "Must be true; confirms the user approved the change" },
+        },
+        required: ["movieFileIds", "quality", "confirmed"],
+      },
+    },
+    {
       name: "radarr_update_movie",
       annotations: OVERWRITES,
       description: "Update a movie in Radarr. Can change qualityProfileId, monitored status, minimumAvailability, tags, and path. Fetches the full movie object, applies your changes, and PUTs it back.",
@@ -2992,6 +3006,17 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             }, null, 2),
           }],
         };
+      }
+
+      case "radarr_set_file_quality": {
+        if (!clients.radarr) throw new Error("Radarr not configured");
+        const { movieFileIds, quality, confirmed } = args as { movieFileIds: number[]; quality: string; confirmed: boolean };
+        if (confirmed !== true) return textError("Set confirmed: true after the user approves the quality change");
+        if (movieFileIds.length === 0) return textError("Give at least one movieFileId");
+        const { before, after } = await clients.radarr.setMovieFileQuality(movieFileIds, quality);
+        return jsonText({
+          files: after.map((f, i) => ({ id: f.id, movieId: f.movieId, file: f.relativePath, before: before[i]?.quality?.quality?.name, after: f.quality?.quality?.name })),
+        });
       }
 
       case "radarr_update_movie": {
