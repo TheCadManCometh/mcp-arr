@@ -33,6 +33,10 @@ import {
   ProwlarrClient,
   ArrService,
   ArrValidationError,
+  cutoffName,
+  type Episode,
+  type Movie,
+  type Series,
   LidarrCommand,
   LidarrAlbumRelease,
   Artist,
@@ -243,6 +247,23 @@ function addConfigTools(serviceName: string, displayName: string) {
         type: "object" as const,
         properties: {},
         required: [],
+      },
+    },
+    {
+      name: `${serviceName}_update_quality_profile`,
+      annotations: OVERWRITES,
+      description: `Change a quality profile in ${displayName}: turn upgrades on or off, set Upgrade Until (the cutoff), allow or disallow qualities. Only the fields given change; returns before and after. Affects everything already using the profile, so upgrades can use much more disk space. Requires confirmed: true.`,
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          profileId: { type: "integer", minimum: 1, description: `Profile ID from ${serviceName}_get_quality_profiles` },
+          upgradeAllowed: { type: "boolean", description: "Upgrades Allowed" },
+          upgradeUntil: { type: "string", description: "Quality or group name to stop upgrading at, e.g. Bluray-1080p. Must be allowed in the profile" },
+          allowQualities: { type: "array", maxItems: 100, items: { type: "string" }, description: "Quality or group names to tick" },
+          disallowQualities: { type: "array", maxItems: 100, items: { type: "string" }, description: "Quality or group names to untick" },
+          confirmed: { type: "boolean", description: "Must be true; confirms the user approved the change" },
+        },
+        required: ["profileId", "confirmed"],
       },
     },
     {
@@ -602,6 +623,49 @@ if (clients.sonarr) {
       },
     },
     {
+      name: "sonarr_get_cutoff_unmet",
+      annotations: READ_ONLY,
+      description: "List monitored episodes whose file is below the profile's Upgrade Until quality (Wanted > Cutoff Unmet). Pass IDs to sonarr_search_episode to search for upgrades.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          page: { type: "integer", minimum: 1, description: "Page number (default 1)" },
+          pageSize: { type: "integer", minimum: 1, maximum: 100, description: "Records per page (default 25, max 100)" },
+        },
+        required: [],
+      },
+    },
+    {
+      name: "sonarr_search_season",
+      annotations: TRIGGERS_SEARCH,
+      description: "Trigger an automatic search for one season, which can find season packs that episode searches miss. May download releases.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          seriesId: { type: "integer", minimum: 1, description: "Series ID" },
+          seasonNumber: { type: "integer", minimum: 0, description: "Season number (0 = specials)" },
+        },
+        required: ["seriesId", "seasonNumber"],
+      },
+    },
+    {
+      name: "sonarr_update_series",
+      annotations: OVERWRITES,
+      description: "Change a series' quality profile, monitored flag and/or the monitored flag of single seasons. Changing a season also changes its episodes. Files are not touched and no search starts. Requires confirmed: true.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          seriesId: { type: "integer", minimum: 1, description: "Series ID" },
+          qualityProfileId: { type: "integer", minimum: 1, description: "Profile ID from sonarr_get_quality_profiles" },
+          monitored: { type: "boolean", description: "Monitor the series" },
+          monitorSeasons: { type: "array", maxItems: 200, items: { type: "integer", minimum: 0 }, description: "Season numbers to monitor" },
+          unmonitorSeasons: { type: "array", maxItems: 200, items: { type: "integer", minimum: 0 }, description: "Season numbers to unmonitor" },
+          confirmed: { type: "boolean", description: "Must be true; confirms the user approved the change" },
+        },
+        required: ["seriesId", "confirmed"],
+      },
+    },
+    {
       name: "sonarr_search_episode",
       annotations: TRIGGERS_SEARCH,
       description: "Trigger a search for specific episode(s)",
@@ -843,6 +907,19 @@ if (clients.radarr) {
           },
         },
         required: ["tmdbId", "title", "qualityProfileId", "rootFolderPath"],
+      },
+    },
+    {
+      name: "radarr_get_cutoff_unmet",
+      annotations: READ_ONLY,
+      description: "List monitored movies whose file is below the profile's Upgrade Until quality (Wanted > Cutoff Unmet). Pass IDs to radarr_search_movies to search for upgrades.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          page: { type: "integer", minimum: 1, description: "Page number (default 1)" },
+          pageSize: { type: "integer", minimum: 1, maximum: 100, description: "Records per page (default 25, max 100)" },
+        },
+        required: [],
       },
     },
     {
@@ -2016,6 +2093,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
                 name: p.name,
                 upgradeAllowed: p.upgradeAllowed,
                 cutoff: p.cutoff,
+                upgradeUntil: cutoffName(p),
                 allowedQualities: p.items
                   .filter(i => i.allowed)
                   .map(i => i.quality?.name || i.name || (i.items?.map(q => q.quality.name).join(', ')))
@@ -2030,6 +2108,85 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             }, null, 2),
           }],
         };
+      }
+
+      case "sonarr_update_quality_profile":
+      case "radarr_update_quality_profile":
+      case "lidarr_update_quality_profile": {
+        const serviceName = name.split('_')[0] as 'sonarr' | 'radarr' | 'lidarr';
+        const client = clients[serviceName];
+        if (!client) throw new Error(`${serviceName} not configured`);
+        const { profileId, confirmed, ...changes } = args as { profileId: number; confirmed: boolean; upgradeAllowed?: boolean; upgradeUntil?: string; allowQualities?: string[]; disallowQualities?: string[] };
+        if (confirmed !== true) return textError("Set confirmed: true after the user approves the profile change");
+        if (Object.keys(changes).length === 0) return textError("Give at least one of upgradeAllowed, upgradeUntil, allowQualities or disallowQualities");
+        const { before, after } = await client.updateQualityProfile(profileId, changes);
+        const summary = (p: typeof before) => ({
+          upgradeAllowed: p.upgradeAllowed,
+          upgradeUntil: cutoffName(p),
+          allowedQualities: p.items.filter(i => i.allowed).map(i => i.quality?.name ?? i.name),
+        });
+        return jsonText({ id: after.id, name: after.name, before: summary(before), after: summary(after) });
+      }
+
+      case "sonarr_get_cutoff_unmet": {
+        if (!clients.sonarr) throw new Error("Sonarr not configured");
+        const { page = 1, pageSize = 25 } = (args ?? {}) as { page?: number; pageSize?: number };
+        const result = await clients.sonarr.getCutoffUnmet<Episode & { series?: Series }>(page, pageSize);
+        return jsonText({
+          total: result.totalRecords, page, pageSize,
+          episodes: result.records.map(e => ({
+            id: e.id, seriesId: e.seriesId, series: e.series?.title, seasonNumber: e.seasonNumber, episodeNumber: e.episodeNumber,
+            title: e.title, quality: e.episodeFile?.quality?.quality?.name, qualityProfileId: e.series?.qualityProfileId,
+          })),
+        });
+      }
+
+      case "radarr_get_cutoff_unmet": {
+        if (!clients.radarr) throw new Error("Radarr not configured");
+        const { page = 1, pageSize = 25 } = (args ?? {}) as { page?: number; pageSize?: number };
+        const result = await clients.radarr.getCutoffUnmet<Movie>(page, pageSize);
+        return jsonText({
+          total: result.totalRecords, page, pageSize,
+          movies: result.records.map(m => ({
+            id: m.id, title: m.title, year: m.year, quality: m.movieFile?.quality?.quality?.name,
+            size: formatBytes(m.movieFile?.size || 0), qualityProfileId: m.qualityProfileId,
+          })),
+        });
+      }
+
+      case "sonarr_search_season": {
+        if (!clients.sonarr) throw new Error("Sonarr not configured");
+        const { seriesId, seasonNumber } = args as { seriesId: number; seasonNumber: number };
+        const result = await clients.sonarr.searchSeason(seriesId, seasonNumber);
+        return jsonText({ success: true, message: `Search triggered for season ${seasonNumber}`, commandId: result.id });
+      }
+
+      case "sonarr_update_series": {
+        if (!clients.sonarr) throw new Error("Sonarr not configured");
+        const { seriesId, qualityProfileId, monitored, monitorSeasons = [], unmonitorSeasons = [], confirmed } = args as {
+          seriesId: number; qualityProfileId?: number; monitored?: boolean; monitorSeasons?: number[]; unmonitorSeasons?: number[]; confirmed: boolean;
+        };
+        if (confirmed !== true) return textError("Set confirmed: true after the user approves the series change");
+        if (qualityProfileId === undefined && monitored === undefined && !monitorSeasons.length && !unmonitorSeasons.length) {
+          return textError("Give at least one of qualityProfileId, monitored, monitorSeasons or unmonitorSeasons");
+        }
+        const series = await clients.sonarr.getSeriesById(seriesId);
+        const known = series.seasons.map(season => season.seasonNumber);
+        const unknown = [...monitorSeasons, ...unmonitorSeasons].filter(n => !known.includes(n));
+        if (unknown.length) return textError(`"${series.title}" has no season ${unknown.join(', ')}; it has ${known.join(', ')}`);
+        if (monitorSeasons.some(n => unmonitorSeasons.includes(n))) return textError("The same season is in monitorSeasons and unmonitorSeasons");
+        if (qualityProfileId !== undefined) series.qualityProfileId = qualityProfileId;
+        if (monitored !== undefined) series.monitored = monitored;
+        for (const season of series.seasons) {
+          if (monitorSeasons.includes(season.seasonNumber)) season.monitored = true;
+          if (unmonitorSeasons.includes(season.seasonNumber)) season.monitored = false;
+        }
+        await clients.sonarr.updateSeries(series);
+        const updated = await clients.sonarr.getSeriesById(seriesId);
+        return jsonText({
+          id: updated.id, title: updated.title, qualityProfileId: updated.qualityProfileId, monitored: updated.monitored,
+          seasons: updated.seasons.map(season => ({ seasonNumber: season.seasonNumber, monitored: season.monitored })),
+        });
       }
 
       // Health checks

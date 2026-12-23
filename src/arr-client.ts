@@ -257,7 +257,7 @@ export interface QualityProfile {
     id?: number;
     name?: string;
     quality?: { id: number; name: string; source: string; resolution: number };
-    items?: Array<{ quality: { id: number; name: string } }>;
+    items?: Array<{ quality: { id: number; name: string }; allowed?: boolean }>;
     allowed: boolean;
   }>;
   minFormatScore: number;
@@ -461,6 +461,51 @@ export interface ManualImportScope { folder?: string; downloadId?: string }
 
 export class ArrValidationError extends Error {}
 
+export interface QualityProfileChanges {
+  upgradeAllowed?: boolean;
+  upgradeUntil?: string;
+  allowQualities?: string[];
+  disallowQualities?: string[];
+}
+
+type ProfileItem = QualityProfile['items'][number];
+const itemId = (item: ProfileItem) => item.quality?.id ?? item.id;
+const itemName = (item: ProfileItem) => item.quality?.name ?? item.name ?? '';
+
+/** Name of the quality or quality group a profile upgrades to. */
+export function cutoffName(profile: QualityProfile): string | undefined {
+  const item = profile.items.find(i => itemId(i) === profile.cutoff);
+  return item && itemName(item);
+}
+
+/** Apply changes to a copy of a profile, leaving quality order and every other field alone. */
+export function applyProfileChanges(profile: QualityProfile, changes: QualityProfileChanges): QualityProfile {
+  const next = structuredClone(profile);
+  const find = (name: string) => {
+    const matches = next.items.filter(i => itemName(i).toLowerCase() === name.trim().toLowerCase());
+    if (matches.length === 1) return matches[0];
+    const group = next.items.find(i => i.items?.some(q => q.quality.name.toLowerCase() === name.trim().toLowerCase()));
+    throw new ArrValidationError(group
+      ? `"${name}" is part of the group "${itemName(group)}"; use the group name`
+      : `"${name}" is not a quality in "${profile.name}". Available: ${next.items.map(itemName).join(', ')}`);
+  };
+  const allow = (changes.allowQualities ?? []).map(find);
+  const disallow = (changes.disallowQualities ?? []).map(find);
+  if (allow.some(i => disallow.includes(i))) throw new ArrValidationError('The same quality is in allowQualities and disallowQualities');
+  for (const [items, allowed] of [[allow, true], [disallow, false]] as const) {
+    for (const item of items) {
+      item.allowed = allowed;
+      for (const child of item.items ?? []) child.allowed = allowed;
+    }
+  }
+  if (changes.upgradeAllowed !== undefined) next.upgradeAllowed = changes.upgradeAllowed;
+  if (changes.upgradeUntil !== undefined) next.cutoff = itemId(find(changes.upgradeUntil)) as number;
+  if (!next.items.some(i => i.allowed && itemId(i) === next.cutoff)) {
+    throw new ArrValidationError(`Upgrade Until would be "${cutoffName(next) ?? next.cutoff}", which is not an allowed quality; allow it or choose another upgradeUntil`);
+  }
+  return next;
+}
+
 // Unknown rejection wording must be reviewed rather than treated as a preference.
 function isPreferenceRejection(reason: string): boolean {
   return reason === "Not an upgrade" || reason === "Existing file meets cutoff" ||
@@ -559,6 +604,28 @@ export class ArrClient {
    */
   async getQualityProfiles(): Promise<QualityProfile[]> {
     return this.request<QualityProfile[]>('/qualityprofile');
+  }
+
+  /**
+   * Change a quality profile (GET, modify, PUT), then read it back
+   */
+  async updateQualityProfile(profileId: number, changes: QualityProfileChanges): Promise<{ before: QualityProfile; after: QualityProfile }> {
+    const endpoint = `/qualityprofile/${pathId(profileId)}`;
+    const before = await this.request<QualityProfile>(endpoint);
+    await this.request<unknown>(endpoint, { method: 'PUT', body: JSON.stringify(applyProfileChanges(before, changes)) });
+    return { before, after: await this.request<QualityProfile>(endpoint) };
+  }
+
+  /**
+   * Get monitored items whose file is below the profile's cutoff
+   */
+  async getCutoffUnmet<T>(page: number, pageSize: number): Promise<{ records: T[]; totalRecords: number }> {
+    const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), monitored: 'true' });
+    if (this.serviceName === 'sonarr') {
+      params.set('includeSeries', 'true');
+      params.set('includeEpisodeFile', 'true');
+    }
+    return this.request<{ records: T[]; totalRecords: number }>(`/wanted/cutoff?${params.toString()}`);
   }
 
   /**
@@ -667,6 +734,23 @@ export class SonarrClient extends ArrClient {
    */
   async getSeriesById(id: number): Promise<Series> {
     return this['request']<Series>(`/series/${pathId(id)}`);
+  }
+
+  /**
+   * Update a series (PUT). Season flags carry over to that season's episodes.
+   */
+  async updateSeries(series: Series): Promise<Series> {
+    return this['request']<Series>(`/series/${pathId(series.id)}`, { method: 'PUT', body: JSON.stringify(series) });
+  }
+
+  /**
+   * Trigger a search for a whole season, which can find season packs
+   */
+  async searchSeason(seriesId: number, seasonNumber: number): Promise<{ id: number }> {
+    return this['request']<{ id: number }>('/command', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'SeasonSearch', seriesId, seasonNumber }),
+    });
   }
 
   /**

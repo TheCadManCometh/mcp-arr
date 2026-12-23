@@ -66,6 +66,58 @@
     }
   },
   {
+    "name": "sonarr_update_quality_profile",
+    "description": "Change a quality profile in Sonarr (TV): turn upgrades on or off, set Upgrade Until (the cutoff), allow or disallow qualities. Only the fields given change; returns before and after. Affects everything already using the profile, so upgrades can use much more disk space. Requires confirmed: true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "profileId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Profile ID from sonarr_get_quality_profiles"
+        },
+        "upgradeAllowed": {
+          "type": "boolean",
+          "description": "Upgrades Allowed"
+        },
+        "upgradeUntil": {
+          "type": "string",
+          "description": "Quality or group name to stop upgrading at, e.g. Bluray-1080p. Must be allowed in the profile"
+        },
+        "allowQualities": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string"
+          },
+          "description": "Quality or group names to tick"
+        },
+        "disallowQualities": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string"
+          },
+          "description": "Quality or group names to untick"
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "Must be true; confirms the user approved the change"
+        }
+      },
+      "required": [
+        "profileId",
+        "confirmed"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "sonarr_get_health",
     "description": "Get health check warnings and issues from Sonarr (TV). Shows any problems detected by the application.",
     "inputSchema": {
@@ -157,6 +209,58 @@
     }
   },
   {
+    "name": "radarr_update_quality_profile",
+    "description": "Change a quality profile in Radarr (Movies): turn upgrades on or off, set Upgrade Until (the cutoff), allow or disallow qualities. Only the fields given change; returns before and after. Affects everything already using the profile, so upgrades can use much more disk space. Requires confirmed: true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "profileId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Profile ID from radarr_get_quality_profiles"
+        },
+        "upgradeAllowed": {
+          "type": "boolean",
+          "description": "Upgrades Allowed"
+        },
+        "upgradeUntil": {
+          "type": "string",
+          "description": "Quality or group name to stop upgrading at, e.g. Bluray-1080p. Must be allowed in the profile"
+        },
+        "allowQualities": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string"
+          },
+          "description": "Quality or group names to tick"
+        },
+        "disallowQualities": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string"
+          },
+          "description": "Quality or group names to untick"
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "Must be true; confirms the user approved the change"
+        }
+      },
+      "required": [
+        "profileId",
+        "confirmed"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "radarr_get_health",
     "description": "Get health check warnings and issues from Radarr (Movies). Shows any problems detected by the application.",
     "inputSchema": {
@@ -244,6 +348,58 @@
     },
     "annotations": {
       "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "lidarr_update_quality_profile",
+    "description": "Change a quality profile in Lidarr (Music): turn upgrades on or off, set Upgrade Until (the cutoff), allow or disallow qualities. Only the fields given change; returns before and after. Affects everything already using the profile, so upgrades can use much more disk space. Requires confirmed: true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "profileId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Profile ID from lidarr_get_quality_profiles"
+        },
+        "upgradeAllowed": {
+          "type": "boolean",
+          "description": "Upgrades Allowed"
+        },
+        "upgradeUntil": {
+          "type": "string",
+          "description": "Quality or group name to stop upgrading at, e.g. Bluray-1080p. Must be allowed in the profile"
+        },
+        "allowQualities": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string"
+          },
+          "description": "Quality or group names to tick"
+        },
+        "disallowQualities": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "string"
+          },
+          "description": "Quality or group names to untick"
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "Must be true; confirms the user approved the change"
+        }
+      },
+      "required": [
+        "profileId",
+        "confirmed"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
       "openWorldHint": true
     }
   },
@@ -848,6 +1004,115 @@
     }
   },
   {
+    "name": "sonarr_get_cutoff_unmet",
+    "description": "List monitored episodes whose file is below the profile's Upgrade Until quality (Wanted > Cutoff Unmet). Pass IDs to sonarr_search_episode to search for upgrades.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Page number (default 1)"
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Records per page (default 25, max 100)"
+        }
+      },
+      "required": []
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "sonarr_search_season",
+    "description": "Trigger an automatic search for one season, which can find season packs that episode searches miss. May download releases.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "seriesId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Series ID"
+        },
+        "seasonNumber": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Season number (0 = specials)"
+        }
+      },
+      "required": [
+        "seriesId",
+        "seasonNumber"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "sonarr_update_series",
+    "description": "Change a series' quality profile, monitored flag and/or the monitored flag of single seasons. Changing a season also changes its episodes. Files are not touched and no search starts. Requires confirmed: true.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "seriesId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Series ID"
+        },
+        "qualityProfileId": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Profile ID from sonarr_get_quality_profiles"
+        },
+        "monitored": {
+          "type": "boolean",
+          "description": "Monitor the series"
+        },
+        "monitorSeasons": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Season numbers to monitor"
+        },
+        "unmonitorSeasons": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "Season numbers to unmonitor"
+        },
+        "confirmed": {
+          "type": "boolean",
+          "description": "Must be true; confirms the user approved the change"
+        }
+      },
+      "required": [
+        "seriesId",
+        "confirmed"
+      ]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": true
+    }
+  },
+  {
     "name": "sonarr_search_episode",
     "description": "Trigger a search for specific episode(s)",
     "inputSchema": {
@@ -1164,6 +1429,31 @@
       "readOnlyHint": false,
       "destructiveHint": false,
       "idempotentHint": false,
+      "openWorldHint": true
+    }
+  },
+  {
+    "name": "radarr_get_cutoff_unmet",
+    "description": "List monitored movies whose file is below the profile's Upgrade Until quality (Wanted > Cutoff Unmet). Pass IDs to radarr_search_movies to search for upgrades.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Page number (default 1)"
+        },
+        "pageSize": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "description": "Records per page (default 25, max 100)"
+        }
+      },
+      "required": []
+    },
+    "annotations": {
+      "readOnlyHint": true,
       "openWorldHint": true
     }
   },

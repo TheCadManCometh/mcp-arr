@@ -7,6 +7,11 @@ import test from "node:test";
 // apart from tools that change state. All four services are configured (with
 // unreachable URLs; listing tools makes no API calls) so every tool is listed.
 const WRITE_TOOLS = [
+  "sonarr_update_quality_profile",
+  "radarr_update_quality_profile",
+  "lidarr_update_quality_profile",
+  "sonarr_update_series",
+  "sonarr_search_season",
   "radarr_manual_import",
   "sonarr_grab_release",
   "radarr_grab_release",

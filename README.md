@@ -317,6 +317,9 @@ Inspect existing episode and movie files with paginated summary or full MediaInf
 | `sonarr_get_calendar` | See upcoming episodes |
 | `sonarr_get_episodes` | List episodes for a series (shows missing vs available) |
 | `sonarr_search_missing` | Trigger search for all missing episodes in a series |
+| `sonarr_search_season` | Trigger search for one season, including season packs |
+| `sonarr_get_cutoff_unmet` | List monitored episodes below their profile's Upgrade Until quality |
+| `sonarr_update_series` | Change a series' quality profile, monitored flag or season monitoring; needs `confirmed: true` |
 | `sonarr_search_episode` | Trigger search for specific episode(s) |
 | `sonarr_refresh_series` | Trigger a metadata refresh for a specific series in Sonarr |
 
@@ -334,6 +337,7 @@ Inspect existing episode and movie files with paginated summary or full MediaInf
 | `radarr_search_movie` | Trigger search to download a movie in your library |
 | `radarr_search_movies` | Bulk-trigger searches for multiple movie IDs at once |
 | `radarr_update_movie` | Update a movie's quality profile, monitored status, minimum availability, tags, or path |
+| `radarr_get_cutoff_unmet` | List monitored movies below their profile's Upgrade Until quality |
 | `radarr_delete_queue_item` | Remove an item from the download queue (optionally blocklist the release) |
 | `radarr_refresh_movie` | Trigger a metadata refresh for a specific movie in Radarr |
 
@@ -390,6 +394,7 @@ These tools are available for Sonarr, Radarr, and Lidarr. Replace `{service}` wi
 | Tool | Description |
 |------|-------------|
 | `{service}_get_quality_profiles` | Detailed quality profile information with allowed qualities and custom format scores |
+| `{service}_update_quality_profile` | Turn upgrades on or off, set Upgrade Until, allow or disallow qualities; needs `confirmed: true` |
 | `{service}_get_health` | Health check warnings and issues detected by the application |
 | `{service}_get_root_folders` | Storage paths, free space, and accessibility status |
 | `{service}_get_download_clients` | Download client configurations and settings |
