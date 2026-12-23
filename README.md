@@ -349,6 +349,7 @@ Inspect existing episode and movie files with paginated summary or full MediaInf
 | `lidarr_get_artists` | List all artists in your library |
 | `lidarr_search` | Search for artists by name (returns foreignArtistId for adding) |
 | `lidarr_add_artist` | Add an artist to Lidarr (supports tags) |
+| `lidarr_add_artists` | Add several artists at their existing folders; monitors only albums with files and does not search by default; needs `confirmed: true` |
 | `lidarr_get_root_folders` | Get available root folders for adding artists |
 | `lidarr_get_quality_profiles` | Get available quality profiles for adding artists |
 | `lidarr_get_metadata_profiles` | Get available metadata profiles for adding artists |

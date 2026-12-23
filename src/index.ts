@@ -1176,6 +1176,38 @@ if (clients.lidarr) {
       },
     },
     {
+      name: "lidarr_add_artists",
+      annotations: ADDS_MEDIA,
+      description: "Add several artists that already have a folder on disk, each at its exact existing path (no folder renaming). By default monitors only albums with files, doesn't monitor new releases and doesn't search. Adds one at a time; artists already in Lidarr are skipped, and it stops early on a rate limit (429) or after 40 seconds and lists what remains. Requires confirmed: true.",
+      inputSchema: {
+        type: "object" as const,
+        properties: {
+          artists: {
+            type: "array",
+            minItems: 1,
+            maxItems: 50,
+            items: {
+              type: "object",
+              properties: {
+                foreignArtistId: { type: "string", description: "MusicBrainz artist ID" },
+                artistName: { type: "string" },
+                path: { type: "string", description: "Existing artist folder as Lidarr sees it, e.g. /media/media/music/The Cars" },
+              },
+              required: ["foreignArtistId", "artistName", "path"],
+            },
+          },
+          qualityProfileId: { type: "integer", minimum: 1 },
+          metadataProfileId: { type: "integer", minimum: 1 },
+          monitored: { type: "boolean", description: "Monitor the artists (default true)" },
+          monitorAlbums: { type: "string", enum: ["existing", "none", "all", "missing", "future"], description: "Which albums to monitor (default existing = albums with files)" },
+          monitorNewItems: { type: "string", enum: ["all", "none", "new"], description: "Monitor newly listed albums (default none)" },
+          searchForMissingAlbums: { type: "boolean", description: "Search for missing monitored albums after adding, which can start downloads (default false)" },
+          confirmed: { type: "boolean", description: "Must be true; confirms the user approved adding these artists" },
+        },
+        required: ["artists", "qualityProfileId", "metadataProfileId", "confirmed"],
+      },
+    },
+    {
       name: "lidarr_get_metadata_profiles",
       annotations: READ_ONLY,
       description: "Get available metadata profiles for Lidarr. Use this to find valid metadataProfileId values when adding an artist.",
@@ -3245,6 +3277,56 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
             }, null, 2),
           }],
         };
+      }
+
+      case "lidarr_add_artists": {
+        if (!clients.lidarr) throw new Error("Lidarr not configured");
+        const { artists, qualityProfileId, metadataProfileId, monitored, monitorAlbums, monitorNewItems, searchForMissingAlbums, confirmed } = args as {
+          artists: Array<{ foreignArtistId: string; artistName: string; path: string }>;
+          qualityProfileId: number; metadataProfileId: number; monitored?: boolean; monitorAlbums?: string;
+          monitorNewItems?: string; searchForMissingAlbums?: boolean; confirmed: boolean;
+        };
+        if (confirmed !== true) return textError("Set confirmed: true after the user approves adding these artists");
+        const have = new Map((await clients.lidarr.getArtists()).map(a => [a.foreignArtistId.toLowerCase(), a]));
+        const added: unknown[] = [];
+        const skipped: unknown[] = [];
+        const failed: unknown[] = [];
+        let remaining: string[] = [];
+        let stoppedBecause: string | undefined;
+        const deadline = Date.now() + 40_000;
+        for (const [i, item] of artists.entries()) {
+          const foreignArtistId = item.foreignArtistId.toLowerCase();
+          const existing = have.get(foreignArtistId);
+          if (existing) {
+            skipped.push({ artistName: item.artistName, existingId: existing.id, existingPath: existing.path });
+            continue;
+          }
+          if (Date.now() > deadline) {
+            stoppedBecause = "time limit";
+            remaining = artists.slice(i).map(a => a.artistName);
+            break;
+          }
+          try {
+            const artist = await clients.lidarr.addArtistAtPath({
+              foreignArtistId, artistName: item.artistName, path: item.path, qualityProfileId, metadataProfileId,
+              monitored: monitored ?? true,
+              monitorAlbums: monitorAlbums ?? "existing",
+              monitorNewItems: monitorNewItems ?? "none",
+              searchForMissingAlbums: searchForMissingAlbums ?? false,
+            });
+            have.set(foreignArtistId, artist);
+            added.push({ id: artist.id, artistName: artist.artistName, path: artist.path });
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            if (/429|TooManyRequests/i.test(message)) {
+              stoppedBecause = "rate limit (429)";
+              remaining = artists.slice(i).map(a => a.artistName);
+              break;
+            }
+            failed.push({ artistName: item.artistName, error: message.slice(0, 300) });
+          }
+        }
+        return jsonText({ addedCount: added.length, added, skipped, failed, ...(stoppedBecause ? { stoppedBecause, remaining } : {}) });
       }
 
       case "lidarr_get_metadata_profiles": {

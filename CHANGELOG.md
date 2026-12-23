@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 ## [Unreleased]
 
 ### Added
+- `lidarr_add_artists`: add several artists at their exact existing folders, monitoring only albums with files and without searching unless asked (requires `confirmed: true`, hidden by `ARR_READ_ONLY`).
 - `radarr_set_file_quality`: correct the quality label of movie files (requires `confirmed: true`).
 - `sonarr_update_quality_profile`, `radarr_update_quality_profile` and `lidarr_update_quality_profile`: turn upgrades on or off, set Upgrade Until, allow or disallow qualities. Require `confirmed: true`. The `get_quality_profiles` tools now also show the cutoff by name (`upgradeUntil`).
 - `sonarr_get_cutoff_unmet`, `radarr_get_cutoff_unmet`, `sonarr_search_season` and `sonarr_update_series` (requires `confirmed: true`).

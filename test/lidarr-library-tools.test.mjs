@@ -32,6 +32,11 @@ before(async () => {
       requests.push({ method: req.method, path: url.pathname, query: Object.fromEntries(url.searchParams), body });
       const p = url.pathname;
       if (p === "/api/v1/artist/20") return reply(res, 200, { id: 20, artistName: "Metallica" });
+      if (p === "/api/v1/artist" && req.method === "POST") {
+        if (body.artistName === "Limited") return reply(res, 429, { message: "TooManyRequests" });
+        if (body.artistName === "Broken") return reply(res, 400, [{ errorMessage: "bad path" }]);
+        return reply(res, 201, { id: 500, ...body });
+      }
       if (p === "/api/v1/artist") return reply(res, 200, [
         { id: 20, artistName: "Metallica", foreignArtistId: "65f4f0c5-ef9e-490c-aee3-909e7ae6b2ab", genres: ["Thrash Metal", "Metal"] },
         { id: 21, artistName: "No Genre Band", foreignArtistId: "00000000-0000-0000-0000-000000000001", genres: [] },
@@ -210,4 +215,34 @@ test("lidarr_get_artist_genres lists id, name, MusicBrainz ID and genres", async
   assert.deepEqual(data.artists[0], { id: 20, name: "Metallica", mbid: "65f4f0c5-ef9e-490c-aee3-909e7ae6b2ab", genres: ["Thrash Metal", "Metal"] });
   const only = await call("lidarr_get_artist_genres", { onlyWithGenres: true });
   assert.equal(only.data.count, 1);
+});
+
+test("lidarr_add_artists uses the existing folder, skips known artists and never searches by default", async () => {
+  const { isError, data } = await call("lidarr_add_artists", {
+    qualityProfileId: 2, metadataProfileId: 5, confirmed: true,
+    artists: [
+      { foreignArtistId: "65F4F0C5-ef9e-490c-aee3-909e7ae6b2ab", artistName: "Metallica", path: "/media/music/Metallica" },
+      { foreignArtistId: "ABC", artistName: "The Cars", path: "/media/music/The Cars" },
+      { foreignArtistId: "def", artistName: "Broken", path: "/media/music/Broken" },
+      { foreignArtistId: "ghi", artistName: "Limited", path: "/media/music/Limited" },
+      { foreignArtistId: "jkl", artistName: "After", path: "/media/music/After" },
+    ],
+  });
+  assert.equal(isError, false);
+  assert.equal(data.addedCount, 1);
+  assert.equal(data.skipped[0].existingId, 20);
+  assert.equal(data.failed[0].artistName, "Broken");
+  assert.deepEqual(data.remaining, ["Limited", "After"]);
+  const post = requests.find(r => r.method === "POST");
+  assert.deepEqual(post.body, {
+    foreignArtistId: "abc", artistName: "The Cars", qualityProfileId: 2, metadataProfileId: 5, monitored: true, monitorNewItems: "none",
+    path: "/media/music/The Cars", tags: [], addOptions: { monitor: "existing", searchForMissingAlbums: false },
+  });
+});
+
+test("lidarr_add_artists needs confirmation and is hidden in read-only mode", async () => {
+  const args = { qualityProfileId: 2, metadataProfileId: 5, artists: [{ foreignArtistId: "abc", artistName: "X", path: "/m/X" }] };
+  assert.equal((await call("lidarr_add_artists", { ...args, confirmed: false })).isError, true);
+  assert.equal((await call("lidarr_add_artists", { ...args, confirmed: true }, true)).isError, true);
+  assert.equal(requests.some(r => r.method === "POST"), false);
 });

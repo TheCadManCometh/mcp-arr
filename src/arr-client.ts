@@ -1094,6 +1094,23 @@ export class LidarrClient extends ArrClient {
   }
 
   /**
+   * Add an artist that already has a folder on disk. Lidarr uses the given path
+   * as is (it builds a folder name only when no path is sent).
+   */
+  async addArtistAtPath(artist: { foreignArtistId: string; artistName: string; path: string; qualityProfileId: number; metadataProfileId: number; monitored: boolean; monitorNewItems: string; monitorAlbums: string; searchForMissingAlbums: boolean }): Promise<Artist> {
+    const { monitorAlbums, searchForMissingAlbums, path, ...rest } = artist;
+    return this['request']<Artist>('/artist', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...rest,
+        path: checkAbsolutePath(path),
+        tags: [],
+        addOptions: { monitor: monitorAlbums, searchForMissingAlbums },
+      }),
+    });
+  }
+
+  /**
    * Get all albums, optionally filtered by artist
    */
   async getAlbums(artistId?: number): Promise<Album[]> {
